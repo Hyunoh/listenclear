@@ -11,6 +11,13 @@ public struct ExpiryReminder: Equatable, Sendable {
     public var title: String
     public var body: String
 
+    public init(id: String, fireDate: Date, title: String, body: String) {
+        self.id = id
+        self.fireDate = fireDate
+        self.title = title
+        self.body = body
+    }
+
     public static func plan(for info: ProvisioningInfo?, now: Date = Date()) -> [ExpiryReminder] {
         guard let info, info.isFreeAccount else { return [] }
         return offsets.compactMap { offset in
