@@ -183,6 +183,58 @@ final class SegmentPolicyTests: XCTestCase {
         XCTAssertEqual(units.first?.continues, false)
     }
 
+    func testSentenceEndCommitsAsSoonAsNextSentenceStarts() {
+        let policy = SegmentPolicy(config: .balanced)
+        // 쉼 없이 이어 말함: 다음 문장 첫 단어가 확정되는 즉시 앞 문장을 확정
+        let ws = words("Any pastries with that? The almond")
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.map(\.reason), [.punctuation])
+        XCTAssertEqual(units.first?.text, "Any pastries with that?")
+        XCTAssertEqual(units.first?.continues, false)
+        XCTAssertEqual(policy.openWords.map(\.text), ["The", "almond"])
+    }
+
+    func testSentenceEndNotCommittedBeforeNextWordArrives() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("Any pastries with that?")
+        policy.appendFinal(ws)
+        XCTAssertTrue(policy.evaluate(now: ws.last!.end + 0.1, silentSince: nil).isEmpty)
+    }
+
+    func testSentenceEndInInterimIsNotCommittedEarly() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("Any pastries with that? The almond")
+        policy.setInterim(ws)   // 엔진이 아직 바꿀 수 있는 단어는 조기 확정하지 않는다
+        XCTAssertTrue(policy.evaluate(now: ws.last!.end, silentSince: nil).isEmpty)
+    }
+
+    func testOneWordSentenceMergesWithFollowingSentence() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("Cool. Thanks a lot. See")
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.map(\.text), ["Cool. Thanks a lot."])
+    }
+
+    func testLongClauseCommitsAtComma() {
+        let policy = SegmentPolicy(config: .balanced)
+        // 10단어 이상 이어진 뒤의 쉼표 → 문장이 이어지므로 "…" 표시
+        let ws = words("If you download our app before the end of this month, you get")
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.map(\.reason), [.clause])
+        XCTAssertEqual(units.first?.text, "If you download our app before the end of this month,")
+        XCTAssertEqual(units.first?.continues, true)
+    }
+
+    func testShortClauseCommaDoesNotCommit() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("We're out of whole milk right now, but we")
+        policy.appendFinal(ws)
+        XCTAssertTrue(policy.evaluate(now: ws.last!.end, silentSince: nil).isEmpty)
+    }
+
     func testCommaPreferredOverLaterConjunction() {
         let policy = SegmentPolicy(config: .balanced)
         // 18단어: 8번째 단어 뒤 쉼표, 16번째 단어가 접속사 and

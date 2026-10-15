@@ -156,7 +156,7 @@ private struct DiagnosticsPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("진단").font(.caption.bold())
             Text("엔진 응답 지연(iPhone) p50 \(ms(model.engineLatency.p50)) · p95 \(ms(model.engineLatency.p95))")
-            Text("확정 지연(쉼·문장부호) p50 \(ms(stats.commitP50Ms)) · p95 \(ms(stats.commitP95Ms))")
+            Text("확정 지연(쉼·문장 끝·쉼표) p50 \(ms(stats.commitP50Ms)) · p95 \(ms(stats.commitP95Ms))")
             Text("단위 \(stats.unitCount)개 · 강제 분할 \(stats.forcedSplitCount)개")
             Text("평균 \(String(format: "%.1f", stats.averageWords))단어 / \(String(format: "%.1f", stats.averageDuration))초 · 유실 청크 \(model.droppedChunks)")
             Text(reasonSummary(stats))
@@ -175,7 +175,7 @@ private struct DiagnosticsPanel: View {
     }
 
     private func reasonSummary(_ stats: SegmentStats) -> String {
-        let order: [CommitReason] = [.punctuation, .pause, .maxWords, .maxDuration, .sessionEnd]
+        let order: [CommitReason] = [.punctuation, .clause, .pause, .maxWords, .maxDuration, .sessionEnd]
         let parts = order.compactMap { r in stats.reasonCounts[r].map { "\(r.label) \($0)" } }
         return parts.isEmpty ? "확정 이유 분포: —" : "확정 이유: " + parts.joined(separator: " · ")
     }

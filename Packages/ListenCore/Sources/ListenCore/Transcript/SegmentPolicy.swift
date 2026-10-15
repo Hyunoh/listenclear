@@ -64,16 +64,22 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
     public var interimAgeSec: Double = 0.8
     /// 강제 분할 위치가 단위 앞쪽 이 비율 이내이면 무시한다
     public var minSplitFraction: Double = 0.3
+    /// 문장이 끝나고(. ? !) 다음 말이 이미 이어졌으면 쉼을 기다리지 않고 바로 확정한다
+    /// (쉼 없이 말하는 사람에게서 확정이 늦어지는 문제 대응, Phase 0 실측)
+    public var commitOnSentenceEnd: Bool = true
+    /// 이 단어 수 이상 이어진 뒤 쉼표가 나오고 다음 말이 이어졌으면 그 자리에서 확정한다 (0이면 사용 안 함)
+    public var clauseMinWords: Int
 
-    public init(pauseSec: Double, maxSec: Double, maxWords: Int) {
+    public init(pauseSec: Double, maxSec: Double, maxWords: Int, clauseMinWords: Int = 10) {
         self.pauseSec = pauseSec
         self.maxSec = maxSec
         self.maxWords = maxWords
+        self.clauseMinWords = clauseMinWords
     }
 
-    public static let fast = SegmentPolicyConfig(pauseSec: 0.4, maxSec: 4, maxWords: 12)
-    public static let balanced = SegmentPolicyConfig(pauseSec: 0.6, maxSec: 6, maxWords: 18)
-    public static let complete = SegmentPolicyConfig(pauseSec: 0.9, maxSec: 10, maxWords: 28)
+    public static let fast = SegmentPolicyConfig(pauseSec: 0.4, maxSec: 4, maxWords: 12, clauseMinWords: 6)
+    public static let balanced = SegmentPolicyConfig(pauseSec: 0.6, maxSec: 6, maxWords: 18, clauseMinWords: 10)
+    public static let complete = SegmentPolicyConfig(pauseSec: 0.9, maxSec: 10, maxWords: 28, clauseMinWords: 16)
 
     public static func preset(_ preset: SegmentPreset, custom: SegmentPolicyConfig? = nil) -> SegmentPolicyConfig {
         switch preset {
@@ -93,11 +99,12 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
 }
 
 public enum CommitReason: String, Codable, Sendable {
-    case punctuation, pause, maxDuration, maxWords, sessionEnd
+    case punctuation, clause, pause, maxDuration, maxWords, sessionEnd
 
     public var label: String {
         switch self {
-        case .punctuation: return "문장부호 + 쉼"
+        case .punctuation: return "문장 끝"
+        case .clause: return "쉼표 (긴 문장)"
         case .pause: return "쉼"
         case .maxDuration: return "최대 시간 → 분할"
         case .maxWords: return "최대 단어 수 → 분할"
@@ -214,7 +221,13 @@ public final class SegmentPolicy {
            interim.isEmpty || gap >= c.pauseSec + c.engineFinalWaitSec {
             return commit(count: all.count, reason: .pause, continues: false, now: now, speechEnd: last.end)
         }
-        // ③ 최대 길이 강제 분할
+        // ③ 문장 끝·긴 절의 쉼표: 엔진이 확정한 단어 뒤로 다음 말이 이미 이어졌으면 바로 확정
+        if let boundary = earlyBoundary(all: all) {
+            let (n, reason) = boundary
+            return commit(count: n, reason: reason, continues: reason == .clause,
+                          now: now, speechEnd: all[n - 1].end)
+        }
+        // ④ 최대 길이 강제 분할
         let overWords = all.count >= c.maxWords
         let overTime = last.end - first.start >= c.maxSec
         guard overWords || overTime else { return nil }
@@ -225,6 +238,22 @@ public final class SegmentPolicy {
         // 문장이 끝난 자리에서 나눴으면 이어짐 표시("…")를 붙이지 않는다
         return commit(count: n, reason: overWords ? .maxWords : .maxDuration,
                       continues: !all[n - 1].endsSentence, now: now, speechEnd: all[n - 1].end)
+    }
+
+    /// 엔진이 확정한(stable) 단어 중 가장 앞쪽의 "문장 끝" 또는 "긴 절의 쉼표"로, 뒤에 다음 단어가 이어진 위치.
+    /// 반환값: (앞 단위에 넣을 단어 수, 확정 이유)
+    func earlyBoundary(all: [TimedWord]) -> (Int, CommitReason)? {
+        let c = config
+        for i in stable.indices where i + 1 < all.count {
+            let count = i + 1
+            if c.commitOnSentenceEnd, all[i].endsSentence, count >= c.minWords {
+                return (count, .punctuation)
+            }
+            if c.clauseMinWords > 0, all[i].endsWithComma, count >= c.clauseMinWords {
+                return (count, .clause)
+            }
+        }
+        return nil
     }
 
     /// 강제 분할 시 앞쪽 단위에 넣을 단어 수.

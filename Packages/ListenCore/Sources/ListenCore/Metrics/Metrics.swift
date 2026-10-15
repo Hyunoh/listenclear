@@ -45,7 +45,7 @@ public struct SegmentStats: Sendable {
     public var unitCount: Int
     public var averageDuration: Double
     public var averageWords: Double
-    /// 말이 끝난 뒤 확정까지의 지연. 쉼·문장부호로 확정된 단위만 대상으로 한다
+    /// 말이 끝난 뒤 확정까지의 지연. 쉼·문장 끝·쉼표로 확정된 단위만 대상으로 한다
     /// (강제 분할은 말이 계속되는 중에 나누므로 이 지표에 섞으면 실제보다 크게 보인다).
     public var commitP50Ms: Double?
     public var commitP95Ms: Double?
@@ -56,7 +56,7 @@ public struct SegmentStats: Sendable {
         unitCount = units.count
         averageDuration = units.isEmpty ? 0 : units.map(\.duration).reduce(0, +) / Double(units.count)
         averageWords = units.isEmpty ? 0 : Double(units.map(\.words.count).reduce(0, +)) / Double(units.count)
-        let natural = units.filter { $0.reason == .pause || $0.reason == .punctuation }
+        let natural = units.filter { [CommitReason.pause, .punctuation, .clause].contains($0.reason) }
         var stats = LatencyStats(capacity: max(natural.count, 1))
         natural.forEach { stats.add(Double($0.speechEndToCommitMs)) }
         forcedSplitCount = units.filter { $0.reason.isForcedSplit }.count

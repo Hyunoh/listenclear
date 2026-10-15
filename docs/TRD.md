@@ -193,7 +193,8 @@ struct TimedWord: Sendable { let text: String; let start: Double; let end: Doubl
 struct SegmentPolicyConfig: Sendable, Codable {
     var pauseSec = 0.6, maxSec = 6.0, maxWords = 18
     var punctPauseSec = 0.3, minWords = 2, soloPauseSec = 1.5
-    static let fast = …(0.4, 4, 12), balanced = …(0.6, 6, 18), complete = …(0.9, 10, 28)
+    var commitOnSentenceEnd = true, clauseMinWords: Int   // 문장 끝 즉시 확정, 긴 절의 쉼표 확정
+    static let fast = …(0.4, 4, 12, 6), balanced = …(0.6, 6, 18, 10), complete = …(0.9, 10, 28, 16)
 }
 enum CommitReason: String, Codable { case punctuation, pause, maxDuration, maxWords, merged, sessionEnd }
 struct CommittedUnit { let words: [TimedWord]; let start: Double; let end: Double
@@ -210,6 +211,10 @@ final class SegmentPolicy {
 **판정 규칙** (우선순위 순)
 1. 마지막 단어가 `. ? !`로 끝나고 무음이 `punctPauseSec` 이상 → `punctuation`
 2. 무음이 `pauseSec` 이상 → `pause`
+   - 무음 판단: 음량 기반(`silenceTick`)과 **엔진 기반**(엔진이 처리를 마친 오디오 구간에 새 단어가 없음)을 함께 사용
+2-1. **문장 끝 즉시 확정**: 엔진이 확정한 단어 중 `. ? !`로 끝나는 단어 뒤에 다음 단어가 이미 이어졌으면 그 자리에서 확정 → `punctuation` (최소 단어 수 미만이면 다음 문장과 합침)
+2-2. **긴 절의 쉼표**: 엔진이 확정한 단어가 `clauseMinWords` 이상 이어진 뒤 쉼표로 끝나고 다음 단어가 이어졌으면 확정 → `clause` ("…" 표시)
+   - 2026-10-14 실측: 쉼 없이 말하는 영상에서 89%가 최대 길이로 분할되고 확정 지연 중앙값이 1.8초여서 추가함
 3. 단위 길이(첫 단어 시작 ~ 현재)가 `maxSec` 이상이거나 단어 수가 `maxWords` 이상 → 강제 분할(`maxDuration` / `maxWords`)
    - 분할 위치: 엔진이 확정한(engineFinal) 단어 범위 안에서 뒤에서부터 찾는다. 쉼표로 끝나는 단어 뒤, 또는 접속사 목록(`and, but, so, because, which, that, when, if, or, then, while, although`) 앞이다.
    - 분할 위치가 단위 앞쪽 30% 이내이면 너무 짧으므로 무시한다. 찾지 못하면 마지막 engineFinal 단어 경계에서 자른다.
