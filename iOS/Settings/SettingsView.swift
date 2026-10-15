@@ -49,11 +49,11 @@ struct SettingsView: View {
                     } else {
                         Text(settings.segmentConfig.summary).foregroundStyle(.secondary)
                     }
-                    Toggle("확정 이유 표시", isOn: $settings.showCommitReason)
+                    Toggle("확정 이유 표시 (기록 상세)", isOn: $settings.showCommitReason)
                 } header: {
                     Text("발화 구분")
                 } footer: {
-                    Text("녹음 중에 바꾸면 다음 발화 단위부터 적용됩니다. ‘확정 이유 표시’를 켜면 받아쓰기 문장 아래에 끊긴 이유가 표시됩니다.")
+                    Text("녹음 중에 바꾸면 다음 발화 단위부터 적용됩니다. ‘확정 이유 표시’를 켜면 기록 탭의 세션 상세 화면에서 문장마다 끊긴 이유가 표시됩니다(실시간 화면에는 표시하지 않음).")
                 }
 
                 Section {

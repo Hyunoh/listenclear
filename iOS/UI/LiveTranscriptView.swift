@@ -2,8 +2,11 @@ import SwiftUI
 import UIKit
 import ListenCore
 
-/// 실시간 화면 (화면 설계 P1): 제목·엔진 칩·녹음 버튼 · 상태 줄 · 받아쓴 글 · 다시 듣기 · 범위 선택/전체 번역
-/// 설치 만료·진단·CSV 내보내기는 설정 탭으로 옮겼다 (받아쓴 글을 넓게 보기 위해).
+/// 실시간 화면: 받아쓴 영어(written English)와 한국어 번역을 최대한 넓게 보여 준다.
+/// - 위 한 줄: 범위 선택 · 번역 (작은 버튼) | 인식 엔진 · 녹음 버튼, 그 아래 상태 한 줄
+/// - 가운데: 받아쓴 글 (확정 이유 배지는 표시하지 않음, 기록 탭 상세에서만 표시)
+/// - 맨 아래: 녹음을 마친 뒤에만 다시 듣기 조작 한 줄
+/// 설치 만료·진단·CSV 내보내기는 설정 탭에 있다.
 struct LiveTranscriptView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
@@ -11,23 +14,22 @@ struct LiveTranscriptView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // 설치 만료 안내는 설정 탭에 있다. 만료 24시간 이내일 때만 여기에도 짧게 표시한다.
+            // 설치 만료 24시간 이내일 때만 여기에도 표시한다 (평소에는 설정 탭)
             if Self.expiryIsUrgent {
                 ExpiryBanner()
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
             }
             header
             if let notice = model.notice {
                 NoticeBanner(text: notice) { model.notice = nil }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
             }
             transcript
             if canReplay {
-                PlaybackControls(player: player, url: model.lastAudioURL)
+                PlaybackControls(player: player, url: model.lastAudioURL, compact: true)
             }
-            actionBar
         }
         .background(Color(.systemGroupedBackground))
         .onAppear(perform: syncPlayer)
@@ -35,69 +37,63 @@ struct LiveTranscriptView: View {
         .onDisappear { player.stop() }
     }
 
+    /// 위 한 줄 + 상태 한 줄
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("실시간").font(.largeTitle.bold())
-                Spacer()
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Button {
+                    model.notice = "‘범위 선택’으로 단어·숙어를 골라 Oxford 사전을 조회하는 기능은 Phase 3에서 제공됩니다."
+                } label: {
+                    Text("범위 선택")
+                }
+                Button(action: translateButtonTapped) {
+                    HStack(spacing: 4) {
+                        if model.isTranslating { ProgressView().controlSize(.mini) }
+                        Text(translateButtonTitle)
+                    }
+                }
+                .disabled(model.units.isEmpty || model.isTranslating)
+
+                Spacer(minLength: 4)
+
                 Button {
                     model.cycleEngine()
                 } label: {
-                    Text("\((model.activeEngine ?? settings.engine).label) ⇄")
-                        .font(.subheadline.weight(.semibold))
+                    Text("\((model.activeEngine ?? settings.engine).shortLabel) ⇄")
                         .foregroundStyle(Color.lcAccent)
-                        .padding(.horizontal, 12)
-                        .frame(height: 34)
-                        .background(Capsule().fill(Color(.systemBackground)))
-                        .overlay(Capsule().strokeBorder(Color(.separator)))
                 }
                 .accessibilityLabel("인식 엔진 전환")
+
                 Button {
                     model.toggleRecording()
                 } label: {
                     ZStack {
                         Circle().strokeBorder(model.isRecording ? Color.red : Color.primary, lineWidth: 2)
                         if model.isRecording {
-                            RoundedRectangle(cornerRadius: 3).fill(Color.red).frame(width: 14, height: 14)
+                            RoundedRectangle(cornerRadius: 2).fill(Color.red).frame(width: 11, height: 11)
                         } else {
-                            Circle().fill(Color.red).frame(width: 24, height: 24)
+                            Circle().fill(Color.red).frame(width: 19, height: 19)
                         }
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: 34, height: 34)
                 }
+                .buttonStyle(.plain)
                 .disabled(model.isFinishing)
                 .accessibilityLabel(model.isRecording ? "녹음 정지" : "녹음 시작")
             }
-            Text(statusLine).font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-    }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .font(.caption.weight(.semibold))
 
-    /// 하단 버튼 (화면 설계 P1). 사전 조회(Phase 3)가 붙기 전까지 ‘범위 선택’은 안내만 한다.
-    private var actionBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                model.notice = "‘범위 선택’으로 단어·숙어를 골라 Oxford 사전을 조회하는 기능은 Phase 3에서 제공됩니다."
-            } label: {
-                Text("범위 선택").frame(maxWidth: .infinity)
-            }
-            Button(action: translateButtonTapped) {
-                HStack(spacing: 6) {
-                    if model.isTranslating { ProgressView().controlSize(.small) }
-                    Text(translateButtonTitle)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .disabled(model.units.isEmpty || model.isTranslating)
+            Text(statusLine)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .font(.subheadline.weight(.semibold))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color(.systemGroupedBackground))
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
     }
 
     // MARK: - 번역 (PRD F6)
@@ -122,7 +118,7 @@ struct LiveTranscriptView: View {
         let source = model.currentSource.label
         if model.isRecording {
             let translate = model.autoTranslate ? " · 연속 번역" : ""
-            return "● 녹음 중 \(Self.format(model.timeline)) · \(source) 마이크 · \((model.activeEngine ?? settings.engine).label)\(translate)"
+            return "● 녹음 중 \(Self.format(model.timeline)) · \(source) 마이크\(translate)"
         }
         if model.isFinishing { return "마무리 중…" }
         let watch = model.watchReachable ? "Watch 연결됨" : "Watch 연결 안 됨"
@@ -132,15 +128,16 @@ struct LiveTranscriptView: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 12) {
                     if model.units.isEmpty && model.openText.isEmpty {
-                        Text("녹음을 시작하면 들린 영어가 여기에 실시간으로 표시됩니다.")
+                        Text("녹음을 시작하면 들린 영어가 여기에 실시간으로 표시됩니다.\n녹음을 마친 뒤 문장을 누르면 그 구간을 다시 듣고, 길게 누르면 그 문장만 번역합니다.")
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 60)
                     }
                     ForEach(Array(model.units.enumerated()), id: \.element.id) { position, unit in
-                        UnitRow(unit: unit, showReason: settings.showCommitReason, playState: playState(position),
+                        UnitRow(unit: unit, showReason: false, playState: playState(position),
                                 translation: settings.showTranslation ? model.translations[unit.index] : nil)
                             .contentShape(Rectangle())
                             .onTapGesture { tap(position) }
@@ -159,11 +156,6 @@ struct LiveTranscriptView: View {
                                 }
                             }
                     }
-                    if canReplay {
-                        Text("문장을 누르면 그 구간을 한 번 다시 듣습니다. 같은 범위를 되풀이하려면 아래 ‘반복’을 켜 주세요.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                     if !model.openText.isEmpty {
                         Text(model.openText)
                             .font(.system(.title3, design: .serif))
@@ -171,8 +163,8 @@ struct LiveTranscriptView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
             .onChange(of: model.openText) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: model.units.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
