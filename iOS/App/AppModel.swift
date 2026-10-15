@@ -36,6 +36,8 @@ final class AppModel: ObservableObject {
     private var silentSince: Double?
     private var chunkLog: [(timelineEnd: Double, captureTime: Double, receivedAt: Double)] = []
     private var lastEcho: Double?
+    /// 엔진이 처리를 마친 오디오의 끝 시각(세션 타임라인). 이 시각까지 새 단어가 없으면 말이 없던 구간이다.
+    private var engineHeardUntil: Double = 0
     private var lastWatchSend: Double = 0
     private var watchSendScheduled = false
 
@@ -84,6 +86,7 @@ final class AppModel: ObservableObject {
         silentSince = nil
         chunkLog = []
         lastEcho = nil
+        engineHeardUntil = 0
         droppedChunks = 0
         engineLatency.reset()
         lastCSV = nil
@@ -221,9 +224,11 @@ final class AppModel: ObservableObject {
         switch event {
         case .final(let words, let audioEnd):
             policy.appendFinal(words)
+            engineHeardUntil = max(engineHeardUntil, audioEnd)
             noteLatency(audioEnd: audioEnd)
         case .interim(let words, let audioEnd):
             policy.setInterim(words)
+            engineHeardUntil = max(engineHeardUntil, audioEnd)
             noteLatency(audioEnd: audioEnd)
         case .error(let message):
             notice = message
@@ -247,7 +252,14 @@ final class AppModel: ObservableObject {
     }
 
     private func evaluate() {
-        let committed = policy.evaluate(now: timeline, silentSince: silentSince)
+        var committed: [CommittedUnit] = []
+        // ① 엔진 기준 쉼: 엔진이 오디오를 처리했는데 마지막 단어 뒤로 새 단어가 없으면 말이 없던 구간이다.
+        //    스피커 재생·주변 소음처럼 음량만으로는 쉼을 알 수 없는 환경에서도 동작한다.
+        if let lastEnd = policy.openWords.last?.end, engineHeardUntil - lastEnd >= 0.15 {
+            committed += policy.evaluate(now: engineHeardUntil, silentSince: lastEnd)
+        }
+        // ② 음량 기준 쉼(조용한 환경에서 더 빠름) + 최대 길이 강제 분할
+        committed += policy.evaluate(now: timeline, silentSince: silentSince)
         if !committed.isEmpty { units += committed }
         openText = policy.openWords.map(\.text).joined(separator: " ")
         scheduleWatchUpdate()

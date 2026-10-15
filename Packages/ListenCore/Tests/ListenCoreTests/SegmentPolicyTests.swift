@@ -172,6 +172,17 @@ final class SegmentPolicyTests: XCTestCase {
         XCTAssertEqual(policy.openWords.count, 3)
     }
 
+    func testSplitAtSentenceEndHasNoContinuationMark() {
+        let policy = SegmentPolicy(config: .balanced)
+        // 쉼 없이 이어진 두 문장(18단어): 첫 문장 끝에서 나누고, 문장이 끝났으므로 "…"를 붙이지 않는다
+        let ws = words("then giving your AI agent instructions to replicate those features. Pretty much everybody is talking about it and")
+        XCTAssertEqual(ws.count, 18)
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.first?.text, "then giving your AI agent instructions to replicate those features.")
+        XCTAssertEqual(units.first?.continues, false)
+    }
+
     func testCommaPreferredOverLaterConjunction() {
         let policy = SegmentPolicy(config: .balanced)
         // 18단어: 8번째 단어 뒤 쉼표, 16번째 단어가 접속사 and

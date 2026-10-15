@@ -222,8 +222,9 @@ public final class SegmentPolicy {
         let committableCount = stable.count + agedInterim.count
         guard committableCount >= c.minWords else { return nil }
         let n = splitCount(all: all, committableCount: committableCount)
+        // 문장이 끝난 자리에서 나눴으면 이어짐 표시("…")를 붙이지 않는다
         return commit(count: n, reason: overWords ? .maxWords : .maxDuration,
-                      continues: true, now: now, speechEnd: all[n - 1].end)
+                      continues: !all[n - 1].endsSentence, now: now, speechEnd: all[n - 1].end)
     }
 
     /// 강제 분할 시 앞쪽 단위에 넣을 단어 수.

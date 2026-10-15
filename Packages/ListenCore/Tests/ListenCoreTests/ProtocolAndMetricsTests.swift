@@ -74,6 +74,8 @@ final class MetricsTests: XCTestCase {
         XCTAssertEqual(stats.unitCount, 2)
         XCTAssertEqual(stats.averageWords, 2)
         XCTAssertEqual(stats.reasonCounts[.maxWords], 1)
+        XCTAssertEqual(stats.forcedSplitCount, 1)
+        XCTAssertEqual(stats.commitP50Ms, 300, "강제 분할 단위는 확정 지연 통계에서 제외")
 
         let csv = SegmentLogCSV.make(units).split(separator: "\n")
         XCTAssertEqual(csv.count, 3)
