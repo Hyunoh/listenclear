@@ -46,7 +46,8 @@ public enum SegmentPreset: String, Codable, CaseIterable, Sendable {
 
 /// 발화 단위 확정 기준 (PRD F1-9, TRD 5.6). 모든 값은 테스트하면서 조정한다.
 public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
-    /// 이 시간 이상 쉬면 확정
+    /// 문장부호(. ? !) 없이 끝난 말은 이 시간 이상 쉬어야 확정한다.
+    /// (문장부호로 끝난 말은 punctPauseSec만 쉬어도 확정한다)
     public var pauseSec: Double
     /// 쉬지 않고 이 시간에 도달하면 강제 분할
     public var maxSec: Double
@@ -79,11 +80,13 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
         self.clauseMinWords = clauseMinWords
     }
 
-    public static let fast = SegmentPolicyConfig(pauseSec: 0.4, maxSec: 4, maxWords: 12, clauseMinWords: 6)
-    /// 2026-10-15: 실사용에서 문장이 너무 잘게 나뉜다는 의견 → 0.6초/6초/18단어/쉼표 10단어에서 늘렸다.
+    /// 2026-10-15 조정 ①: 문장이 너무 잘게 나뉜다는 의견 → 최대 길이·쉼표 기준을 늘렸다(6초/18단어/쉼표 10 → 9초/26단어/쉼표 16).
+    /// 2026-10-15 조정 ②: 문장 중간의 짧은 쉼(0.6~0.8초)에서 잘려 번역이 조각나는 문제 → 문장부호 없이 끝난 말의 쉼 기준을
+    ///   0.8초에서 2초로 늘렸다. 문장부호로 끝난 말은 여전히 0.3초 쉼(또는 다음 말 시작)으로 바로 확정한다.
     /// (화면에는 인식 중인 단어가 바로 흐린 글씨로 나오므로 체감 표시 속도에는 영향이 없다)
-    public static let balanced = SegmentPolicyConfig(pauseSec: 0.8, maxSec: 9, maxWords: 26, clauseMinWords: 16)
-    public static let complete = SegmentPolicyConfig(pauseSec: 1.0, maxSec: 12, maxWords: 36, clauseMinWords: 22)
+    public static let fast = SegmentPolicyConfig(pauseSec: 1.0, maxSec: 4, maxWords: 12, clauseMinWords: 6)
+    public static let balanced = SegmentPolicyConfig(pauseSec: 2.0, maxSec: 9, maxWords: 26, clauseMinWords: 16)
+    public static let complete = SegmentPolicyConfig(pauseSec: 2.5, maxSec: 12, maxWords: 36, clauseMinWords: 22)
 
     public static func preset(_ preset: SegmentPreset, custom: SegmentPolicyConfig? = nil) -> SegmentPolicyConfig {
         switch preset {

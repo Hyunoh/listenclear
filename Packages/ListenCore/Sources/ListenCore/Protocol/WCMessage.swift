@@ -12,6 +12,8 @@ public enum WCMessage: Equatable, Sendable {
     case pong(PingPayload)
     /// Watch → iPhone: 이 발화 단위들을 한국어로 번역해 달라 (번역 버튼)
     case translateRequest(TranslateRequestPayload)
+    /// Watch → iPhone: 연속 번역 켜기/끄기. 켜져 있는 동안 새로 확정되는 문장을 모두 자동 번역한다.
+    case translateMode(TranslateModePayload)
 
     public static let version = 1
 
@@ -25,6 +27,7 @@ public enum WCMessage: Equatable, Sendable {
         case .ping: return "ping"
         case .pong: return "pong"
         case .translateRequest: return "translate.request"
+        case .translateMode: return "translate.mode"
         }
     }
 
@@ -39,6 +42,7 @@ public enum WCMessage: Equatable, Sendable {
         case .engineSet(let p): payload = try? encoder.encode(p)
         case .ping(let p), .pong(let p): payload = try? encoder.encode(p)
         case .translateRequest(let p): payload = try? encoder.encode(p)
+        case .translateMode(let p): payload = try? encoder.encode(p)
         }
         var dict: [String: Any] = ["v": Self.version, "type": type]
         if let payload { dict["payload"] = payload }
@@ -77,6 +81,9 @@ public enum WCMessage: Equatable, Sendable {
         case "translate.request":
             guard let p = decode(TranslateRequestPayload.self) else { return nil }
             self = .translateRequest(p)
+        case "translate.mode":
+            guard let p = decode(TranslateModePayload.self) else { return nil }
+            self = .translateMode(p)
         default:
             return nil
         }
@@ -170,4 +177,9 @@ public struct TranslateRequestPayload: Codable, Equatable, Sendable {
     /// 번역할 발화 단위 번호
     public var ids: [Int]
     public init(ids: [Int]) { self.ids = ids }
+}
+
+public struct TranslateModePayload: Codable, Equatable, Sendable {
+    public var on: Bool
+    public init(on: Bool) { self.on = on }
 }

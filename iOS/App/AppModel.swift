@@ -37,6 +37,8 @@ final class AppModel: ObservableObject {
     /// 발화 단위 번호 → 한국어 번역 (현재·방금 마친 세션)
     @Published private(set) var translations: [Int: String] = [:]
     @Published private(set) var isTranslating = false
+    /// 연속 번역 (Watch의 번역 버튼으로 켜고 끈다): 켜져 있으면 새로 확정되는 문장을 모두 자동 번역한다
+    @Published private(set) var autoTranslate = false
     @Published private(set) var droppedChunks = 0
 
     // MARK: 내부 상태
@@ -146,7 +148,9 @@ final class AppModel: ObservableObject {
         sendState()
         Task {
             await router.stop()   // 마지막 결과를 받은 뒤 닫힌다
-            units += policy.flush(now: timeline)
+            let flushed = policy.flush(now: timeline)
+            units += flushed
+            if autoTranslate, !flushed.isEmpty { translate(ids: flushed.map(\.index)) }
             openText = ""
             writer = nil
             if let id = sessionID {
@@ -283,7 +287,10 @@ final class AppModel: ObservableObject {
         }
         // ② 음량 기준 쉼(조용한 환경에서 더 빠름) + 최대 길이 강제 분할
         committed += policy.evaluate(now: timeline, silentSince: silentSince)
-        if !committed.isEmpty { units += committed }
+        if !committed.isEmpty {
+            units += committed
+            if autoTranslate { translate(ids: committed.map(\.index)) }
+        }
         openText = policy.openWords.map(\.text).joined(separator: " ")
         scheduleWatchUpdate()
     }
@@ -305,10 +312,13 @@ final class AppModel: ObservableObject {
         translatingIDs.formUnion(targetIDs)
         isTranslating = true
         let texts = targets.map(\.text)
+        // 번역 대상 바로 앞의 문장들을 문맥으로 함께 보낸다 (조각 번역이 어색해지지 않게)
+        let firstPosition = units.firstIndex { $0.index == targetIDs[0] } ?? 0
+        let leading = units[max(0, firstPosition - 3)..<firstPosition].map(\.text).joined(separator: " ")
         let sessionAtRequest = sessionID
         Task {
             do {
-                let results = try await translator.translate(texts)
+                let results = try await translator.translate(texts, leadingContext: leading)
                 // 그사이 새 녹음을 시작했으면 결과를 버린다
                 if sessionID == sessionAtRequest {
                     for (id, text) in zip(targetIDs, results) { translations[id] = text }
@@ -316,11 +326,26 @@ final class AppModel: ObservableObject {
                 }
             } catch {
                 notice = error.localizedDescription
+                // 키 문제·한도 초과처럼 다시 해도 안 되는 오류면 연속 번역을 멈춘다
+                if let failure = error as? TranslationError, !failure.isRetryable { autoTranslate = false }
                 sendState()
             }
             translatingIDs.subtract(targetIDs)
             isTranslating = !translatingIDs.isEmpty
             sendTranscript()
+        }
+    }
+
+    /// 연속 번역 켜기/끄기. 켜는 순간 Watch 화면에 보이는 최근 문장까지 번역한다.
+    func setAutoTranslate(_ on: Bool) {
+        guard autoTranslate != on else {
+            if on { sendTranscript() }
+            return
+        }
+        autoTranslate = on
+        if on {
+            settings.showTranslation = true
+            translate(ids: units.suffix(8).map(\.index))
         }
     }
 
@@ -375,6 +400,8 @@ final class AppModel: ObservableObject {
             switchEngine(payload.engine)
         case .translateRequest(let payload):
             translate(ids: payload.ids)
+        case .translateMode(let payload):
+            setAutoTranslate(payload.on)
         default:
             break
         }

@@ -112,13 +112,17 @@ public enum TranslationBatcher {
         public var context: String?
     }
 
-    public static func batches(_ texts: [String], size: Int = 10, contextRadius: Int = 3) -> [Batch] {
+    /// - leadingContext: 번역 대상보다 앞에 나온 말 (실시간 연속 번역에서 한두 단위씩 번역할 때 문맥으로 쓴다)
+    public static func batches(_ texts: [String], size: Int = 10, contextRadius: Int = 3,
+                               leadingContext: String? = nil) -> [Batch] {
         guard !texts.isEmpty, size > 0 else { return [] }
         return stride(from: 0, to: texts.count, by: size).map { lo in
             let hi = min(lo + size, texts.count)
             let ctxLo = max(0, lo - contextRadius)
             let ctxHi = min(texts.count, hi + contextRadius)
-            let context = texts[ctxLo..<ctxHi].joined(separator: " ")
+            var parts = Array(texts[ctxLo..<ctxHi])
+            if ctxLo == 0, let leadingContext, !leadingContext.isEmpty { parts.insert(leadingContext, at: 0) }
+            let context = parts.joined(separator: " ")
             return Batch(range: lo..<hi, context: context.isEmpty ? nil : context)
         }
     }

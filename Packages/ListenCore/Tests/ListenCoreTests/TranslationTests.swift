@@ -54,4 +54,9 @@ final class TranslationTests: XCTestCase {
         XCTAssertEqual(batches[0].context?.hasPrefix("s0 "), true)
         XCTAssertTrue(TranslationBatcher.batches([], size: 10).isEmpty)
     }
+
+    func testLeadingContextIsPrependedToFirstBatchOnly() {
+        let batches = TranslationBatcher.batches(["c", "d"], size: 1, contextRadius: 1, leadingContext: "a b")
+        XCTAssertEqual(batches.map(\.context), ["a b c d", "c d"])
+    }
 }

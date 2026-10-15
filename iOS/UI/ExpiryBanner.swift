@@ -3,6 +3,7 @@ import ListenCore
 
 /// 무료 Apple 계정으로 설치한 경우, 앱 만료까지 남은 기간을 보여 준다 (PRD F9).
 /// 유료 계정이거나 서명 정보가 없으면(시뮬레이터 등) 표시하지 않는다.
+/// 설정 탭에 표시하고, 만료 24시간 이내이면 실시간 화면 위에도 표시한다.
 struct ExpiryBanner: View {
     private let info = ProvisioningProfileReader.current()
 

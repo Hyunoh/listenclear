@@ -26,28 +26,31 @@ final class WatchModel: ObservableObject {
     @Published private(set) var linkStatus = ""
     /// 진단 기록: 앱 시작·화면 상태 변화·녹음 중단 원인 (최근 8개, 앱을 다시 실행해도 유지)
     @Published private(set) var eventLog: [String] = []
-    /// 한국어 번역 표시 (번역 버튼)
+    /// 연속 번역 (번역 버튼으로 켜고 끔): 켜져 있는 동안 모든 문장 아래에 한국어 번역을 보여 준다.
+    /// 끌 때까지 유지되며, 앱을 다시 실행해도 기억한다.
     @Published private(set) var showTranslation = false
-    @Published private(set) var isTranslating = false
 
     private var pingTimer: Timer?
-    private var translateTimeout: Timer?
-    /// 번역을 요청했지만 아직 결과가 오지 않은 단위
-    private var requestedIDs: Set<Int> = []
 
     private enum Key {
         static let shouldRecord = "watch.shouldRecord"
         static let startedAt = "watch.recordStartedAt"
         static let eventLog = "watch.eventLog"
+        static let translateMode = "watch.translateMode"
     }
 
     init() {
         eventLog = defaults.stringArray(forKey: Key.eventLog) ?? []
+        showTranslation = defaults.bool(forKey: Key.translateMode)
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
         connectivity.onReachabilityChange = { [weak self] reachable in
             guard let self else { return }
             if self.phoneReachable != reachable { self.log(reachable ? "iPhone 연결됨" : "iPhone 연결 끊김") }
-            if reachable { self.connectivity.flushAudio() }
+            if reachable {
+                self.connectivity.flushAudio()
+                // iPhone 앱이 다시 실행됐을 수 있으므로 연속 번역 상태를 다시 알려 준다
+                if self.showTranslation { self.sendTranslateMode() }
+            }
             self.phoneReachable = reachable
             self.linkStatus = self.connectivity.statusText
         }
@@ -148,8 +151,6 @@ final class WatchModel: ObservableObject {
         notice = nil
         units = []
         interim = ""
-        showTranslation = false
-        isTranslating = false
         endToEnd.reset()
         sendFailures = 0
         isRecording = true
@@ -166,6 +167,7 @@ final class WatchModel: ObservableObject {
             self.notice = error
         }
         startPing()
+        if showTranslation { sendTranslateMode() }
     }
 
     func stop() {
@@ -191,32 +193,20 @@ final class WatchModel: ObservableObject {
         connectivity.send(.engineSet(EngineSetPayload(engine: next)))
     }
 
-    /// 화면에 보이는 문장 중 아직 번역되지 않은 것
-    var untranslatedIDs: [Int] { units.filter { $0.translation == nil }.map(\.id) }
-
-    /// 번역 버튼 (PRD F6-1, F6-4)
-    /// - 번역 안 된 문장이 있으면 iPhone에 번역을 요청하고 번역을 표시한다.
-    /// - 모두 번역되어 표시 중이면 다시 원문만 보이게 한다.
+    /// 번역 버튼 (PRD F6-1, F6-4): 연속 번역을 켜고 끈다.
+    /// 켜면 지금 보이는 문장과 앞으로 확정되는 모든 문장이 영어 원문 바로 아래에 한국어로 표시된다.
     func translateTapped() {
-        let missing = untranslatedIDs
-        if showTranslation && missing.isEmpty {
-            showTranslation = false
-            return
+        showTranslation.toggle()
+        defaults.set(showTranslation, forKey: Key.translateMode)
+        log(showTranslation ? "연속 번역 켬" : "연속 번역 끔")
+        if showTranslation && !connectivity.isReachable {
+            notice = "iPhone과 연결되면 번역이 표시됩니다."
         }
-        showTranslation = true
-        guard !missing.isEmpty else { return }
-        guard connectivity.isReachable else {
-            notice = "iPhone과 연결되어 있지 않아 번역할 수 없습니다."
-            return
-        }
-        notice = nil
-        isTranslating = true
-        requestedIDs = Set(missing)
-        connectivity.send(.translateRequest(TranslateRequestPayload(ids: missing)))
-        translateTimeout?.invalidate()
-        translateTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.isTranslating = false }
-        }
+        sendTranslateMode()
+    }
+
+    private func sendTranslateMode() {
+        connectivity.send(.translateMode(TranslateModePayload(on: showTranslation)))
     }
 
     private func startPing() {
@@ -241,24 +231,12 @@ final class WatchModel: ObservableObject {
         case .transcript(let payload):
             units = payload.units
             interim = payload.interim
-            // 요청한 단위가 모두 번역되었거나 화면에서 밀려났으면 완료
-            if isTranslating {
-                let done = Set(units.filter { $0.translation != nil }.map(\.id))
-                let visible = Set(units.map(\.id))
-                if requestedIDs.allSatisfy({ done.contains($0) || !visible.contains($0) }) {
-                    isTranslating = false
-                    translateTimeout?.invalidate()
-                }
-            }
             if let echo = payload.echoCaptureTime {
                 endToEnd.add((ProcessInfo.processInfo.systemUptime - echo) * 1000)
             }
         case .sessionState(let state):
             engine = state.engine
-            if let text = state.notice, text != notice {
-                notice = text
-                isTranslating = false   // 번역 오류도 안내 문구로 온다
-            }
+            if let text = state.notice, text != notice { notice = text }
             // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다
             if !state.isRecording, isRecording, mic.isRunning {
                 endLocalRecording(reason: "iPhone에서 세션 종료")

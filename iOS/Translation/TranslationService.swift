@@ -27,11 +27,12 @@ final class TranslationService {
 
     var hasKey: Bool { KeychainStore.get(.deepl) != nil }
 
-    /// texts와 같은 순서·같은 개수의 번역을 돌려준다
-    func translate(_ texts: [String]) async throws -> [String] {
+    /// texts와 같은 순서·같은 개수의 번역을 돌려준다.
+    /// leadingContext: 앞에 나온 말 (번역하지 않고 문맥으로만 보낸다)
+    func translate(_ texts: [String], leadingContext: String? = nil) async throws -> [String] {
         guard let key = KeychainStore.get(.deepl) else { throw TranslationError.missingKey }
         var results: [String] = []
-        for batch in TranslationBatcher.batches(texts) {
+        for batch in TranslationBatcher.batches(texts, leadingContext: leadingContext) {
             let part = Array(texts[batch.range])
             results += try await translateBatch(part, context: batch.context, key: key)
         }

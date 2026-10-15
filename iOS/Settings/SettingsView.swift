@@ -38,8 +38,8 @@ struct SettingsView: View {
                     }
                     if settings.segmentPreset == .custom {
                         VStack(alignment: .leading) {
-                            Text("쉼 기준 \(String(format: "%.1f", settings.customPauseSec))초")
-                            Slider(value: $settings.customPauseSec, in: 0.2...1.5, step: 0.1)
+                            Text("쉼 기준(문장부호 없을 때) \(String(format: "%.1f", settings.customPauseSec))초")
+                            Slider(value: $settings.customPauseSec, in: 0.4...4.0, step: 0.1)
                         }
                         VStack(alignment: .leading) {
                             Text("최대 시간 \(Int(settings.customMaxSec))초")
@@ -80,12 +80,30 @@ struct SettingsView: View {
                     Text("API 키는 이 기기의 Keychain에 암호화되어 저장됩니다. Anthropic·OpenAI 키는 해당 기능과 함께 추가됩니다.")
                 }
 
+                Section {
+                    DiagnosticsPanel()
+                } header: {
+                    Text("진단 (현재·마지막 세션)")
+                } footer: {
+                    Text("엔진 응답 지연, 확정 지연, 확정 이유 분포 등 속도·발화 구분 조정에 쓰는 측정값입니다.")
+                }
+
                 Section("개발자") {
-                    Toggle("지연·발화 통계 표시", isOn: $settings.showDiagnostics)
                     VStack(alignment: .leading) {
                         Text("무음 판정 기준 \(Int(settings.silenceThresholdDB)) dBFS")
                         Slider(value: $settings.silenceThresholdDB, in: -65 ... -25, step: 1)
                     }
+                }
+
+                Section {
+                    ExpiryBanner()
+                    if ProvisioningProfileReader.current()?.isFreeAccount != true {
+                        Text("무료 계정 설치가 아니거나(유료 계정) 서명 정보를 읽을 수 없어 만료 안내를 표시하지 않습니다.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("설치 만료")
                 }
 
                 Section("정보") {

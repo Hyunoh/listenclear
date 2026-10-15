@@ -275,7 +275,15 @@ final class SegmentPolicyTests: XCTestCase {
         policy.appendFinal(ws)
         XCTAssertTrue(policy.evaluate(now: ws.last!.end, silentSince: nil).isEmpty)
         let end = ws.last!.end
-        XCTAssertTrue(policy.evaluate(now: end + 0.65, silentSince: end).isEmpty, "0.65초 쉼으로는 아직 확정하지 않는다")
-        XCTAssertEqual(policy.evaluate(now: end + 0.85, silentSince: end).map(\.reason), [.pause])
+        XCTAssertTrue(policy.evaluate(now: end + 1.5, silentSince: end).isEmpty, "문장부호 없이 1.5초 쉰 것으로는 아직 확정하지 않는다")
+        XCTAssertEqual(policy.evaluate(now: end + 2.05, silentSince: end).map(\.reason), [.pause])
+    }
+
+    func testBalancedPresetStillCommitsPunctuatedSentenceQuickly() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("What can I get started for you today?")
+        policy.appendFinal(ws)
+        let end = ws.last!.end
+        XCTAssertEqual(policy.evaluate(now: end + 0.35, silentSince: end).map(\.reason), [.punctuation])
     }
 }

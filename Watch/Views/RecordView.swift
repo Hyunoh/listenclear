@@ -2,7 +2,7 @@ import SwiftUI
 import ListenCore
 
 /// Watch 화면: 받아쓴 영어(written English)를 최대한 많이 보여 준다.
-/// - 상단 행(시계와 같은 줄): 왼쪽 = 번역 버튼, 오른쪽 = 인식 엔진 전환 버튼
+/// - 상단 행(시계와 같은 줄): 왼쪽 = 연속 번역 켜기/끄기(켜지면 하늘색), 오른쪽 = 인식 엔진 전환 버튼
 /// - 하단: 녹음 시간 + 작은 녹음/정지 버튼
 struct RecordView: View {
     @EnvironmentObject private var model: WatchModel
@@ -26,9 +26,14 @@ struct RecordView: View {
 
     private var translateButton: some View {
         Button(action: model.translateTapped) {
-            Text(translateLabel).font(.system(size: 12, weight: .bold))
+            Text("번역")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(model.showTranslation ? Color.black : Color.primary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(model.showTranslation ? Color.cyan : Color.clear))
         }
-        .accessibilityLabel(translateLabel == "원문" ? "번역 숨기기" : "한국어 번역 보기")
+        .accessibilityLabel(model.showTranslation ? "연속 번역 끄기" : "연속 번역 켜기")
     }
 
     private var engineButton: some View {
@@ -37,13 +42,6 @@ struct RecordView: View {
                 .font(.system(size: 11, weight: .bold))
         }
         .accessibilityLabel("인식 엔진 전환, 현재 \(model.engine.label)")
-    }
-
-    /// 번역 중이면 "…", 모두 번역되어 보이는 중이면 "원문"(누르면 숨김), 그 밖에는 "번역"
-    private var translateLabel: String {
-        if model.isTranslating { return "…" }
-        if model.showTranslation && model.untranslatedIDs.isEmpty && !model.units.isEmpty { return "원문" }
-        return "번역"
     }
 
     // MARK: - 하단
@@ -91,11 +89,13 @@ struct RecordView: View {
                         Text(unit.text + (unit.continues ? " …" : ""))
                             .font(.system(size: 16))
                             .fixedSize(horizontal: false, vertical: true)
-                        if model.showTranslation, let translation = unit.translation {
-                            Text(translation)
+                        if model.showTranslation {
+                            // 원문 바로 아래 줄에 한국어 번역 (도착 전에는 "번역 중…")
+                            Text(unit.translation ?? "번역 중…")
                                 .font(.system(size: 14))
-                                .foregroundStyle(.cyan)
+                                .foregroundStyle(unit.translation == nil ? Color.secondary : Color.cyan)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .padding(.bottom, 3)
                         }
                     }
                     if !model.interim.isEmpty {

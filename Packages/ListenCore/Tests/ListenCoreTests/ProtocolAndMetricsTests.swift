@@ -33,6 +33,7 @@ final class WCMessageTests: XCTestCase {
             .ping(PingPayload(t: 1)),
             .pong(PingPayload(t: 2)),
             .translateRequest(TranslateRequestPayload(ids: [3, 4])),
+            .translateMode(TranslateModePayload(on: true)),
             .transcript(TranscriptPayload(units: [.init(id: 4, text: "Sure.", reason: "pause", continues: false, translation: "물론이죠.")],
                                           interim: "", echoCaptureTime: nil))
         ]
@@ -113,7 +114,7 @@ final class MetricsTests: XCTestCase {
     }
 
     func testPresetSummary() {
-        XCTAssertEqual(SegmentPolicyConfig.balanced.summary, "쉼 0.8초 · 9초 · 26단어")
+        XCTAssertEqual(SegmentPolicyConfig.balanced.summary, "쉼 2초 · 9초 · 26단어")
         XCTAssertEqual(SegmentPolicyConfig.preset(.custom, custom: .fast), .fast)
     }
 }

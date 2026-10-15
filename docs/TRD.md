@@ -196,10 +196,10 @@ protocol TranscriptionEngine: AnyObject, Sendable {
 struct TimedWord: Sendable { let text: String; let start: Double; let end: Double
                              let engineFinal: Bool; let trailingPunct: Character? }
 struct SegmentPolicyConfig: Sendable, Codable {
-    var pauseSec = 0.8, maxSec = 9.0, maxWords = 26
+    var pauseSec = 2.0, maxSec = 9.0, maxWords = 26   // pauseSec: 문장부호 없이 끝난 말의 쉼 기준
     var punctPauseSec = 0.3, minWords = 2, soloPauseSec = 1.5
     var commitOnSentenceEnd = true, clauseMinWords: Int   // 문장 끝 즉시 확정, 긴 절의 쉼표 확정
-    static let fast = …(0.4, 4, 12, 6), balanced = …(0.8, 9, 26, 16), complete = …(1.0, 12, 36, 22)  // 2026-10-15 조정 (이전 균형 0.6/6/18/10)
+    static let fast = …(1.0, 4, 12, 6), balanced = …(2.0, 9, 26, 16), complete = …(2.5, 12, 36, 22)  // 2026-10-15 조정 (이전 균형 0.6/6/18/10)
 }
 enum CommitReason: String, Codable { case punctuation, pause, maxDuration, maxWords, merged, sessionEnd }
 struct CommittedUnit { let words: [TimedWord]; let start: Double; let end: Double
@@ -361,7 +361,7 @@ final class SegmentPolicy {
 - 출력: `[{id, ko}]`. **`TranslationValidator`가 id 집합 일치, 빈 문자열 없음, 원문 대비 비정상적으로 짧은 번역(길이 비율 임계값)을 검사**한다.
 - 검증에 실패하면 실패한 id만 1회 재요청한다. 다시 실패하면 오류를 표시하고 부분 결과는 숨긴다.
 - 긴 세션은 나눠 요청한다.
-- **구현 (2026-10-15, DeepL)**: `ListenCore/Translation` — `TranslationBatcher`가 10단위씩 묶고 묶음 앞뒤 3단위까지를 `context`로 보낸다. `DeepLAPI.parse`가 결과 개수 일치·빈 번역 없음을 검사하고, 실패하면 그 묶음만 1회 재요청한 뒤 오류를 표시한다. iPhone `TranslationService`, 저장은 `Sessions/<id>-ko.json`(단위 번호 → 번역). Watch는 `translate.request {ids}`로 요청하고, 결과는 `transcript.update`의 `units[].translation`으로 받는다.
+- **구현 (2026-10-15, DeepL)**: `ListenCore/Translation` — `TranslationBatcher`가 10단위씩 묶고 묶음 앞뒤 3단위까지를 `context`로 보낸다. `DeepLAPI.parse`가 결과 개수 일치·빈 번역 없음을 검사하고, 실패하면 그 묶음만 1회 재요청한 뒤 오류를 표시한다. iPhone `TranslationService`, 저장은 `Sessions/<id>-ko.json`(단위 번호 → 번역). Watch는 `translate.mode {on}`으로 연속 번역을 켜고 끈다(iPhone `autoTranslate`: 확정 즉시 해당 단위를 앞 3단위 문맥과 함께 번역). `translate.request {ids}`도 지원하며, 결과는 `transcript.update`의 `units[].translation`으로 받는다.
 
 ### 9.2 DeepL (`DeepLProvider`, 기본)
 - `POST https://api-free.deepl.com/v2/translate` (키가 `:fx`로 끝나면 free, 아니면 `api.deepl.com`)

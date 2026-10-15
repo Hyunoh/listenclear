@@ -13,8 +13,6 @@ final class AppSettings: ObservableObject {
     @Published var customMaxWords: Int { didSet { defaults.set(customMaxWords, forKey: "customMaxWords") } }
     /// PRD F8-7: 확정 이유 배지 표시
     @Published var showCommitReason: Bool { didSet { defaults.set(showCommitReason, forKey: "showCommitReason") } }
-    /// 개발자: 지연·발화 통계 표시
-    @Published var showDiagnostics: Bool { didSet { defaults.set(showDiagnostics, forKey: "showDiagnostics") } }
     /// 무음 판정 임계값 (dBFS)
     @Published var silenceThresholdDB: Double { didSet { defaults.set(silenceThresholdDB, forKey: "silenceThresholdDB") } }
     /// 번역 엔진 (현재 DeepL만 사용 가능)
@@ -29,11 +27,10 @@ final class AppSettings: ObservableObject {
             "inputSource": InputSource.watch.rawValue,
             "engine": EngineKind.deepgram.rawValue,
             "segmentPreset": SegmentPreset.balanced.rawValue,
-            "customPauseSec": 0.8,
+            "customPauseSec": 2.0,
             "customMaxSec": 9.0,
             "customMaxWords": 26,
             "showCommitReason": true,
-            "showDiagnostics": true,
             "silenceThresholdDB": -45.0,
             "autoFallback": true,
             "translationEngine": TranslationEngine.deepl.rawValue,
@@ -46,7 +43,6 @@ final class AppSettings: ObservableObject {
         customMaxSec = defaults.double(forKey: "customMaxSec")
         customMaxWords = defaults.integer(forKey: "customMaxWords")
         showCommitReason = defaults.bool(forKey: "showCommitReason")
-        showDiagnostics = defaults.bool(forKey: "showDiagnostics")
         silenceThresholdDB = defaults.double(forKey: "silenceThresholdDB")
         autoFallback = defaults.bool(forKey: "autoFallback")
         translationEngine = TranslationEngine(rawValue: defaults.string(forKey: "translationEngine") ?? "") ?? .deepl
