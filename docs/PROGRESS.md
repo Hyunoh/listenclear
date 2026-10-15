@@ -8,7 +8,7 @@
 - Intel Mac(macOS 26), Xcode 26, 무료 Apple 계정. iPhone SE(iOS 26.6.2), Apple Watch Series 9(watchOS 26.6).
 - 아내 Watch는 watchOS 10.6.2 → Watch 코드는 watchOS 10 API만 사용.
 - 설치: Mac에서 `git pull` → `./tools/setup-mac.sh --skip-tests` (빌드만: `--build-only --skip-tests`, 오류: `grep -n "error:" build/setup.log`).
-- API 키: Deepgram·DeepL 입력 완료. **Anthropic 키는 아직 없음**(AI 풀이·동의어/반의어 퀴즈는 비활성 상태로 동작).
+- API 키: Deepgram·DeepL 입력 완료. **Anthropic 키는 넣지 않음**(비용 때문에 사용자가 원하지 않음. 사전에 없는 표현의 AI 풀이만 비활성, 동의어·반의어는 Thesaurus.com 사용).
 - 이 클라우드 작업 환경에서는 Swift 빌드·테스트와 Oxford 사이트 접속이 불가 → 코드 변경 후 반드시 사용자 Mac에서 빌드 확인을 요청한다.
 
 ## 완료되어 사용자가 실기기에서 확인한 것
