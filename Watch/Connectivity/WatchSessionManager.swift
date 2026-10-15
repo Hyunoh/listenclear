@@ -28,6 +28,29 @@ final class WatchSessionManager: NSObject, WCSessionDelegate {
         session.sendMessage(message.dictionary(), replyHandler: nil, errorHandler: nil)
     }
 
+    /// iPhone이 받았는지 확인이 필요한 명령(녹음 시작 등). 실패하면 원인 문구를 돌려준다.
+    func sendConfirmed(_ message: WCMessage, completion: @escaping (String?) -> Void) {
+        guard session.activationState == .activated else {
+            completion("Watch 연결 세션이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.")
+            return
+        }
+        session.sendMessage(message.dictionary(), replyHandler: { _ in
+            DispatchQueue.main.async { completion(nil) }
+        }, errorHandler: { error in
+            DispatchQueue.main.async { completion("iPhone 응답 없음: \(error.localizedDescription)") }
+        })
+    }
+
+    /// 화면 표시용 연결 진단
+    var statusText: String {
+        guard WCSession.isSupported() else { return "WatchConnectivity 미지원" }
+        var parts: [String] = []
+        parts.append(session.activationState == .activated ? "세션 활성" : "세션 미활성")
+        parts.append(session.isCompanionAppInstalled ? "iPhone 앱 인식됨" : "iPhone 앱 인식 안 됨")
+        parts.append(session.isReachable ? "통신 가능" : "통신 불가")
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: - WCSessionDelegate
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {

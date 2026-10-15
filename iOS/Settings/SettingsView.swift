@@ -89,6 +89,7 @@ struct SettingsView: View {
                 Section("정보") {
                     LabeledContent("단계", value: "Phase 0 · 기술 검증")
                     LabeledContent("Watch 연결", value: model.watchReachable ? "연결됨" : "연결 안 됨")
+                    Text(model.watchStatus).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("설정")

@@ -55,6 +55,11 @@ struct RecordView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    if !model.isRecording && !model.linkStatus.isEmpty {
+                        Text(model.linkStatus)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(model.units) { unit in
                         Text(unit.text + (unit.continues ? " …" : ""))
                             .font(.system(size: 15))

@@ -18,12 +18,17 @@ final class WatchModel: ObservableObject {
     @Published private(set) var endToEnd = LatencyStats()
     @Published private(set) var roundTripMs: Double?
     @Published private(set) var sendFailures = 0
+    @Published private(set) var linkStatus = ""
 
     private var pingTimer: Timer?
 
     init() {
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
-        connectivity.onReachabilityChange = { [weak self] reachable in self?.phoneReachable = reachable }
+        connectivity.onReachabilityChange = { [weak self] reachable in
+            guard let self else { return }
+            self.phoneReachable = reachable
+            self.linkStatus = self.connectivity.statusText
+        }
         // 오디오 스레드에서 바로 전송한다 (메인 스레드를 거치는 지연을 피한다)
         let connectivity = self.connectivity
         mic.onChunk = { [weak self] chunk in
@@ -40,8 +45,9 @@ final class WatchModel: ObservableObject {
 
     func start() {
         guard !isRecording else { return }
+        linkStatus = connectivity.statusText
         guard connectivity.isReachable else {
-            notice = "iPhone에 연결되어 있지 않습니다. iPhone이 가까이 있는지 확인해 주세요."
+            notice = "iPhone ListenClear 앱과 통신할 수 없습니다. iPhone에서 ListenClear를 한 번 열어 둔 뒤 다시 눌러 주세요. (\(linkStatus))"
             return
         }
         do {
@@ -57,7 +63,15 @@ final class WatchModel: ObservableObject {
         sendFailures = 0
         isRecording = true
         startedAt = Date()
-        connectivity.send(.sessionStart(SessionStartPayload(inputSource: .watch)))
+        connectivity.sendConfirmed(.sessionStart(SessionStartPayload(inputSource: .watch))) { [weak self] error in
+            guard let self, let error else { return }
+            // iPhone이 시작 명령을 받지 못했으면 녹음을 멈추고 원인을 보여 준다
+            self.mic.stop()
+            self.isRecording = false
+            self.startedAt = nil
+            self.pingTimer?.invalidate()
+            self.notice = error
+        }
         startPing()
     }
 

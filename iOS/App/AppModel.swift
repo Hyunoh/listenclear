@@ -24,6 +24,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var openText = ""
     @Published var notice: String?
     @Published private(set) var watchReachable = false
+    @Published private(set) var watchStatus = "확인 중…"
     @Published private(set) var timeline: Double = 0
     @Published private(set) var engineLatency = LatencyStats()
     @Published private(set) var lastCSV: URL?
@@ -47,6 +48,7 @@ final class AppModel: ObservableObject {
         KeychainStore.importBundledKeys()
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
         connectivity.onAudio = { [weak self] chunk, receivedAt in self?.receiveWatchChunk(chunk, receivedAt: receivedAt) }
+        connectivity.onStatusChange = { [weak self] text in self?.watchStatus = text }
         connectivity.onReachabilityChange = { [weak self] reachable in
             self?.watchReachable = reachable
             if reachable { self?.sendState() }
