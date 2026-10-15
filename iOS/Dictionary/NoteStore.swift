@@ -35,6 +35,27 @@ final class NoteStore: ObservableObject {
         save()
     }
 
+    func setQuizMaterial(_ material: QuizMaterial, for id: UUID) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].quiz = material
+        save()
+    }
+
+    /// 동의어·반의어 문제 재료가 아직 없는 노트
+    var itemsWithoutQuizMaterial: [NoteItem] { items.filter { $0.quiz == nil } }
+
+    /// AI로 퀴즈 재료를 만들어 붙인다 (키가 없거나 실패하면 그대로 두고 뜻 문제만 낸다)
+    func generateQuizMaterial(for ids: [UUID], using dictionary: DictionaryService) async -> Int {
+        var made = 0
+        for id in ids {
+            guard let note = items.first(where: { $0.id == id }), note.quiz == nil,
+                  let material = try? await dictionary.quizMaterial(for: note) else { continue }
+            setQuizMaterial(material, for: id)
+            made += 1
+        }
+        return made
+    }
+
     func delete(_ id: UUID) {
         items.removeAll { $0.id == id }
         save()

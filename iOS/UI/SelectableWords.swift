@@ -11,7 +11,10 @@ struct SelectableWords: View {
     var highlighted: ClosedRange<Int>?
     /// 문장 끝에 붙이는 이어짐 표시 등 (고를 수 없음)
     var trailing: String?
-    let onSelect: (ClosedRange<Int>) -> Void
+    /// nil이면 단어를 고를 수 없다 (평소 화면)
+    var onSelect: ((ClosedRange<Int>) -> Void)?
+    /// 길게 눌러 범위를 고르기 시작하면 true, 끝나면 false (부모가 스크롤을 잠시 멈추는 데 쓴다)
+    var onSelectingChange: ((Bool) -> Void)?
 
     @State private var frames: [Int: CGRect] = [:]
     @State private var anchor: Int?
@@ -19,6 +22,8 @@ struct SelectableWords: View {
     @State private var space = UUID()
     /// 길게 눌러 끈 직후 손을 뗄 때 탭으로도 인식되는 것을 막는다
     @State private var suppressTapUntil = Date.distantPast
+    /// 길게 눌러 범위를 고르는 중 (제스처가 끝나거나 취소되면 자동으로 false가 된다)
+    @GestureState private var pressing = false
 
     var body: some View {
         WordFlowLayout(spacing: 5, lineSpacing: 4) {
@@ -44,29 +49,43 @@ struct SelectableWords: View {
         .coordinateSpace(name: space)
         .onPreferenceChange(WordFramesKey.self) { frames = $0 }
         .contentShape(Rectangle())
-        .gesture(
+        // 스크롤과 함께 인식되도록 simultaneous로 붙인다. 손가락을 바로 움직이면 스크롤,
+        // 0.3초 가만히 누르고 있으면 범위 선택이 시작되고 그동안 부모가 스크롤을 멈춘다.
+        .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.3)
                 .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(space)))
+                .updating($pressing) { value, state, _ in
+                    if case .second(true, _) = value { state = true }
+                }
                 .onChanged { value in
                     guard case .second(true, let drag?) = value, let index = wordIndex(at: drag.location) else { return }
                     if anchor == nil { anchor = wordIndex(at: drag.startLocation) ?? index }
                     if let anchor { dragRange = min(anchor, index)...max(anchor, index) }
                 }
-                .onEnded { _ in
-                    suppressTapUntil = Date().addingTimeInterval(0.4)
-                    if let dragRange { onSelect(dragRange) }
-                    anchor = nil
-                    dragRange = nil
-                }
+                .onEnded { _ in finishDrag() },
+            including: onSelect == nil ? .subviews : .all
         )
         .simultaneousGesture(
             SpatialTapGesture(coordinateSpace: .named(space)).onEnded { value in
                 guard dragRange == nil, Date() > suppressTapUntil else { return }
-                if let index = wordIndex(at: value.location) { onSelect(index...index) }
-            }
+                if let index = wordIndex(at: value.location) { onSelect?(index...index) }
+            },
+            including: onSelect == nil ? .subviews : .all
         )
+        .onChange(of: pressing) { _, isPressing in
+            onSelectingChange?(isPressing)
+            // 제스처가 취소된 경우에도 정리한다 (정상 종료면 onEnded에서 이미 처리됨)
+            if !isPressing { DispatchQueue.main.async { finishDrag() } }
+        }
         .accessibilityElement(children: .combine)
-        .accessibilityHint("단어를 누르면 사전에서 찾습니다. 길게 누른 채 끌면 여러 단어를 고릅니다.")
+        .accessibilityHint(onSelect == nil ? "" : "단어를 누르면 사전에서 찾습니다. 길게 누른 채 끌면 여러 단어를 고릅니다.")
+    }
+
+    private func finishDrag() {
+        suppressTapUntil = Date().addingTimeInterval(0.4)
+        if let dragRange { onSelect?(dragRange) }
+        anchor = nil
+        dragRange = nil
     }
 
     private func isSelected(_ index: Int) -> Bool {

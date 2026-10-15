@@ -95,9 +95,12 @@ public struct NoteItem: Codable, Equatable, Sendable, Identifiable {
     public var heardSentence: String
     public var source: DictionarySource
     public var sessionID: String?
+    /// 동의어·반의어 문제 재료 (AI 키가 있을 때 저장 직후 만든다, 없으면 뜻 문제만)
+    public var quiz: QuizMaterial?
 
     public init(id: UUID = UUID(), savedAt: Date = Date(), expression: String, partOfSpeech: String?, definition: String,
-                korean: String?, example: String?, heardSentence: String, source: DictionarySource, sessionID: String?) {
+                korean: String?, example: String?, heardSentence: String, source: DictionarySource, sessionID: String?,
+                quiz: QuizMaterial? = nil) {
         self.id = id
         self.savedAt = savedAt
         self.expression = expression
@@ -108,6 +111,7 @@ public struct NoteItem: Codable, Equatable, Sendable, Identifiable {
         self.heardSentence = heardSentence
         self.source = source
         self.sessionID = sessionID
+        self.quiz = quiz
     }
 }
 

@@ -7,7 +7,7 @@
 ## 프로젝트
 - 영어 리스닝 보조 앱. Apple Watch 마이크로 들은 영어를 iPhone이 인식해 Watch·iPhone에 실시간 원문으로 보여준다.
 - 기획·설계: `docs/PRD.md`, `docs/TRD.md`. 설치·검증: `docs/SETUP.md`.
-- 현재 단계: Phase 0 완료, Phase 1(기록·다시 듣기)·Phase 4(DeepL 번역) 구현, **Phase 3 사전·노트 진행 중**. 퀴즈·Watch 단어 조회는 아직 구현하지 않는다.
+- 현재 단계: Phase 0 완료, Phase 1(기록·다시 듣기)·Phase 3(사전·노트·퀴즈)·Phase 4(DeepL 번역) 구현. Watch 단어 조회·OpenAI 엔진·만료 알림/자동 재설치(Phase 5)는 아직 구현하지 않는다.
 
 ## Mac에서 실행 중일 때 (빌드·설치)
 - 빌드·설치는 `./tools/setup-mac.sh`로 한다. 로그는 `build/setup.log`.

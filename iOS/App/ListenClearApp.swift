@@ -44,11 +44,7 @@ struct RootView: View {
         case .notes:
             NotesView(notes: model.notes)
         case .quiz:
-            ComingSoonView(
-                title: "퀴즈",
-                systemImage: "checklist",
-                message: "노트에 저장한 표현을 20개씩 묶어 뜻·동의어·반의어 4지선다로 복습합니다.\n사전·노트 다음 순서로 제공됩니다."
-            )
+            QuizView(notes: model.notes, dictionary: model.dictionary)
         case .settings:
             SettingsView(settings: model.settings)
         }
@@ -109,29 +105,5 @@ struct CompactTabBar: View {
         .padding(.horizontal, 4)
         .background(.bar, ignoresSafeAreaEdges: .bottom)
         .overlay(alignment: .top) { Divider() }
-    }
-}
-
-/// 아직 구현되지 않은 탭의 안내 화면
-struct ComingSoonView: View {
-    let title: String
-    let systemImage: String
-    let message: String
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 44))
-                    .foregroundStyle(.secondary)
-                Text(message)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(title)
-        }
     }
 }

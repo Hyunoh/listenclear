@@ -14,6 +14,8 @@ struct LiveTranscriptView: View {
     /// 범위 선택(사전 조회) 모드: 켜져 있으면 단어를 눌러 사전을 찾는다 (문장 탭 재생은 잠시 멈춤)
     @State private var selectMode = false
     @State private var lookup: LookupRequest?
+    /// 길게 눌러 여러 단어를 고르는 중에는 스크롤을 잠시 멈춘다
+    @State private var selectingWords = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -126,6 +128,7 @@ struct LiveTranscriptView: View {
     }
 
     private var statusLine: String {
+        if selectMode { return "단어를 누르면 사전 · 길게 누른 채 끌면 여러 단어 선택" }
         let source = model.currentSource.label
         if model.isRecording {
             let translate = model.autoTranslate ? " · 연속 번역" : ""
@@ -147,18 +150,13 @@ struct LiveTranscriptView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 60)
                     }
-                    if selectMode {
-                        Text("단어를 누르면 사전에서 찾습니다. 여러 단어는 길게 누른 채 끌어서 고르세요.")
-                            .font(.caption)
-                            .foregroundStyle(Color.lcAccent)
-                    }
                     ForEach(Array(model.units.enumerated()), id: \.element.id) { position, unit in
                         let translation = settings.showTranslation ? model.translations[unit.index] : nil
                         if selectMode {
                             UnitRow(unit: unit, showReason: false, translation: translation,
-                                    highlighted: highlight(for: unit)) { range in
-                                select(range, in: unit)
-                            }
+                                    highlighted: highlight(for: unit),
+                                    onSelectWords: { range in select(range, in: unit) },
+                                    onSelectingChange: { selectingWords = $0 })
                         } else {
                             UnitRow(unit: unit, showReason: false, playState: playState(position), translation: translation)
                                 .contentShape(Rectangle())
@@ -189,8 +187,10 @@ struct LiveTranscriptView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
             }
-            .onChange(of: model.openText) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: model.units.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .scrollDisabled(selectingWords)
+            // 범위 선택 중에는 새 문장이 와도 자동으로 내리지 않는다 (고르던 위치가 움직이지 않게)
+            .onChange(of: model.openText) { _, _ in if !selectMode { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: model.units.count) { _, _ in if !selectMode { proxy.scrollTo("bottom", anchor: .bottom) } }
         }
     }
 
@@ -261,6 +261,7 @@ private struct UnitRow: View {
     var highlighted: ClosedRange<Int>? = nil
     /// 범위 선택 모드일 때만 값이 있다: 단어를 고르면 호출
     var onSelectWords: ((ClosedRange<Int>) -> Void)? = nil
+    var onSelectingChange: ((Bool) -> Void)? = nil
 
     static func words(of unit: CommittedUnit) -> [String] {
         unit.text.split(separator: " ").map(String.init)
@@ -268,21 +269,13 @@ private struct UnitRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let onSelectWords {
-                SelectableWords(words: Self.words(of: unit), highlighted: highlighted,
-                                trailing: unit.continues ? "…" : nil, onSelect: onSelectWords)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if playState != .none {
-                        Image(systemName: playState == .playing ? "speaker.wave.2.fill" : "pause.fill")
-                            .font(.footnote)
-                            .foregroundStyle(Color.lcAccent)
-                    }
-                    (Text(unit.text) + Text(unit.continues ? " …" : "").foregroundColor(.orange))
-                        .font(.system(.title3, design: .serif))
-                        .foregroundStyle(playState == .none ? Color.primary : Color.lcAccent)
-                }
-            }
+            // 범위 선택을 켜고 꺼도 줄바꿈이 같도록 항상 같은 단어 배치로 그린다
+            SelectableWords(words: Self.words(of: unit),
+                            color: playState == .none ? .primary : .lcAccent,
+                            highlighted: highlighted,
+                            trailing: unit.continues ? "…" : nil,
+                            onSelect: onSelectWords,
+                            onSelectingChange: onSelectingChange)
             if let translation {
                 Text(translation)
                     .font(.callout)

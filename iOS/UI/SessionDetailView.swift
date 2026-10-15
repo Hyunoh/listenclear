@@ -19,6 +19,7 @@ struct SessionDetailView: View {
     /// 범위 선택(사전 조회) 모드
     @State private var selectMode = false
     @State private var lookup: LookupRequest?
+    @State private var selectingWords = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,11 +41,6 @@ struct SessionDetailView: View {
                             } label: {
                                 Label(selectMode ? "범위 선택 끝" : "범위 선택 (사전 찾기)",
                                       systemImage: selectMode ? "checkmark.circle.fill" : "text.magnifyingglass")
-                            }
-                            if selectMode {
-                                Text("단어를 누르면 사전에서 찾습니다. 여러 단어는 길게 누른 채 끌어서 고르세요.")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.lcAccent)
                             }
                         }
                         if let translationError {
@@ -72,9 +68,9 @@ struct SessionDetailView: View {
                             Group {
                                 if selectMode {
                                     SegmentCard(row: row, showReason: settings.showCommitReason, isCurrent: false, isPlaying: false,
-                                                translation: translation, highlighted: highlight(position)) { range in
-                                        select(range, row: row, position: position)
-                                    }
+                                                translation: translation, highlighted: highlight(position),
+                                                onSelectWords: { range in select(range, row: row, position: position) },
+                                                onSelectingChange: { selectingWords = $0 })
                                 } else {
                                     SegmentCard(
                                         row: row,
@@ -105,11 +101,14 @@ struct SessionDetailView: View {
                             .listRowBackground(active ? Color.lcAccent.opacity(0.10) : Color(.secondarySystemGroupedBackground))
                         }
                     } footer: {
-                        if !rows.isEmpty {
+                        if selectMode {
+                            Text("범위 선택 중: 단어를 누르면 사전에서 찾고, 길게 누른 채 끌면 여러 단어를 고릅니다.")
+                        } else if !rows.isEmpty {
                             Text("문장을 누르면 한 번 재생합니다. 재생 범위를 ‘문장’으로 바꾸면 이어지는 조각을 문장 끝까지 묶어 재생하고, ‘반복’을 켜면 같은 범위를 되풀이합니다.")
                         }
                     }
                 }
+                .scrollDisabled(selectingWords)
                 .onChange(of: player.playing) { _, playing in
                     guard let playing, playing.url == session.audioURL else { return }
                     withAnimation { proxy.scrollTo(playing.positions.lowerBound, anchor: .center) }
@@ -236,6 +235,7 @@ private struct SegmentCard: View {
     var highlighted: ClosedRange<Int>? = nil
     /// 범위 선택 모드일 때만 값이 있다: 단어를 고르면 호출
     var onSelectWords: ((ClosedRange<Int>) -> Void)? = nil
+    var onSelectingChange: ((Bool) -> Void)? = nil
 
     static func words(of row: SegmentLogCSV.Row) -> [String] {
         row.text.split(separator: " ").map(String.init)
@@ -262,14 +262,13 @@ private struct SegmentCard: View {
                         .foregroundStyle(reason.isForcedSplit ? Color.brown : Color.secondary)
                 }
             }
-            if let onSelectWords {
-                SelectableWords(words: Self.words(of: row), highlighted: highlighted,
-                                trailing: row.continues ? "…" : nil, onSelect: onSelectWords)
-            } else {
-                (Text(row.text) + Text(row.continues ? " …" : "").foregroundColor(.orange))
-                    .font(.system(.title3, design: .serif))
-                    .foregroundStyle(isCurrent ? Color.lcAccent : Color.primary)
-            }
+            // 범위 선택을 켜고 꺼도 줄바꿈이 같도록 항상 같은 단어 배치로 그린다
+            SelectableWords(words: Self.words(of: row),
+                            color: isCurrent ? .lcAccent : .primary,
+                            highlighted: highlighted,
+                            trailing: row.continues ? "…" : nil,
+                            onSelect: onSelectWords,
+                            onSelectingChange: onSelectingChange)
             if let translation {
                 Text(translation)
                     .font(.callout)

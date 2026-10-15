@@ -64,6 +64,15 @@ final class DictionaryService {
         return try ClaudeAPI.parse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
     }
 
+    /// 퀴즈 재료(동의어·반의어·오답 보기)를 AI로 만든다 (노트 저장 직후, PRD F3-2)
+    func quizMaterial(for note: NoteItem) async throws -> QuizMaterial {
+        guard let key = KeychainStore.get(.anthropic) else { throw ClaudeAPI.APIError.missingKey }
+        let request = try ClaudeAPI.makeQuizMaterialRequest(key: key, model: claudeModel(), expression: note.expression,
+                                                            definition: note.definition, sentence: note.heardSentence)
+        let (data, response) = try await session.data(for: request)
+        return try ClaudeAPI.parseQuizMaterial(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+    }
+
     // MARK: - 내부
 
     /// 고른 그대로, 그리고 기본형(went → go, looked forward → look forward)

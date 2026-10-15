@@ -1,0 +1,96 @@
+import XCTest
+@testable import ListenCore
+
+final class QuizTests: XCTestCase {
+    private func notes(_ count: Int, korean: Bool = true, material: QuizMaterial? = nil) -> [NoteItem] {
+        let base = Date(timeIntervalSince1970: 1_760_000_000)
+        return (0..<count).map { i in
+            NoteItem(savedAt: base.addingTimeInterval(Double(i) * 60), expression: "word\(i)", partOfSpeech: "noun",
+                     definition: "definition \(i)", korean: korean ? "뜻\(i)" : nil, example: nil,
+                     heardSentence: "sentence \(i)", source: .oxford, sessionID: nil, quiz: material)
+        }
+    }
+
+    func testSetsOfTwentyInSavedOrder() {
+        XCTAssertTrue(QuizBuilder.sets([]).isEmpty)
+        XCTAssertEqual(QuizBuilder.sets(notes(3)).map(\.items.count), [3])
+        XCTAssertEqual(QuizBuilder.sets(notes(20)).map(\.items.count), [20])
+        let sets = QuizBuilder.sets(Array(notes(41).reversed()))
+        XCTAssertEqual(sets.map(\.items.count), [20, 20, 1])
+        XCTAssertEqual(sets.map(\.range), [1...20, 21...40, 41...41])
+        XCTAssertEqual(sets[0].items.first?.expression, "word0", "저장 순서대로")
+        XCTAssertEqual(sets[2].items.first?.expression, "word40")
+    }
+
+    func testMeaningQuestionsHaveFourUniqueChoicesWithAnswer() {
+        var rng = SeededGenerator(seed: 1)
+        let all = notes(25)
+        let questions = QuizBuilder.questions(for: Array(all.prefix(20)), allNotes: all, using: &rng)
+        XCTAssertEqual(questions.count, 20)
+        for q in questions {
+            XCTAssertEqual(q.kind, .meaning, "재료가 없으면 뜻 문제만")
+            XCTAssertEqual(q.choices.count, 4)
+            XCTAssertEqual(Set(q.choices).count, 4, "보기 중복 없음")
+            let note = all.first { $0.id == q.noteID }!
+            XCTAssertEqual(q.answer, note.korean)
+            XCTAssertTrue(q.choices.allSatisfy { $0.hasPrefix("뜻") }, "노트가 충분하면 다른 노트의 뜻으로 보기를 만든다")
+        }
+    }
+
+    func testFewNotesUseFallbackChoices() {
+        var rng = SeededGenerator(seed: 2)
+        let one = notes(1)
+        let q = QuizBuilder.questions(for: one, allNotes: one, using: &rng)[0]
+        XCTAssertEqual(q.choices.count, 4)
+        XCTAssertEqual(q.answer, "뜻0")
+
+        let english = notes(2, korean: false)
+        let e = QuizBuilder.questions(for: english, allNotes: english, using: &rng)[0]
+        XCTAssertEqual(e.choices.count, 4)
+        XCTAssertTrue(e.answer.hasPrefix("definition"), "한국어 뜻이 없으면 영영 뜻으로 묻는다")
+        XCTAssertFalse(e.choices.contains { $0.hasPrefix("뜻") || QuizBuilder.fallbackKorean.contains($0) }, "보기 언어를 섞지 않는다")
+    }
+
+    func testSynonymAndAntonymUsedWhenMaterialExists() {
+        let material = QuizMaterial(synonyms: ["big"], antonyms: ["small"],
+                                    synonymDistractors: ["quick", "late", "soft", "dry"],
+                                    antonymDistractors: ["huge", "red", "loud", "cold"])
+        let all = notes(20, material: material)
+        var kinds = Set<QuizKind>()
+        var rng = SeededGenerator(seed: 3)
+        for q in QuizBuilder.questions(for: all, allNotes: all, using: &rng) {
+            kinds.insert(q.kind)
+            XCTAssertEqual(Set(q.choices).count, 4)
+            switch q.kind {
+            case .synonym: XCTAssertEqual(q.answer, "big")
+            case .antonym: XCTAssertEqual(q.answer, "small")
+            case .meaning: break
+            }
+        }
+        XCTAssertEqual(kinds, [.meaning, .synonym, .antonym], "세 유형을 섞어 낸다")
+    }
+
+    func testIncompleteMaterialFallsBackToMeaning() {
+        let material = QuizMaterial(synonyms: ["big"], antonyms: [], synonymDistractors: ["quick"], antonymDistractors: [])
+        var rng = SeededGenerator(seed: 4)
+        let all = notes(5, material: material)
+        XCTAssertTrue(QuizBuilder.questions(for: all, allNotes: all, using: &rng).allSatisfy { $0.kind == .meaning })
+    }
+
+    func testOldNotesWithoutQuizFieldStillDecode() throws {
+        let json = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","savedAt":0,"expression":"go","definition":"to move","heardSentence":"","source":"oxford"}]"#
+        let items = try JSONDecoder().decode([NoteItem].self, from: Data(json.utf8))
+        XCTAssertNil(items[0].quiz)
+    }
+
+    func testQuizMaterialRequestAndParse() throws {
+        let request = try ClaudeAPI.makeQuizMaterialRequest(key: "k", model: .haiku, expression: "chunk",
+                                                            definition: "a large part", sentence: "a big chunk of it")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+        XCTAssertEqual(body["model"] as? String, "claude-haiku-5-5")
+        let json = #"{"synonyms":["portion"],"antonyms":[],"synonymDistractors":["speed","noise","rule","habit"],"antonymDistractors":[]}"#
+        let escaped = String(data: try JSONEncoder().encode(json), encoding: .utf8)!
+        let data = Data(#"{"content":[{"type":"text","text":\#(escaped)}],"stop_reason":"end_turn"}"#.utf8)
+        XCTAssertEqual(try ClaudeAPI.parseQuizMaterial(status: 200, data: data).synonyms, ["portion"])
+    }
+}

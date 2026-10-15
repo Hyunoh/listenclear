@@ -147,7 +147,7 @@ struct DictionarySheet: View {
         let saved = sense.map { notes.contains(expression: entry.headword, definition: $0.definition) } ?? true
         return Button {
             guard let sense else { return }
-            notes.add(NoteItem(
+            let item = NoteItem(
                 expression: entry.headword,
                 partOfSpeech: entry.partOfSpeech,
                 definition: sense.definition,
@@ -156,7 +156,12 @@ struct DictionarySheet: View {
                 heardSentence: request.sentence,
                 source: entry.source,
                 sessionID: request.sessionID
-            ))
+            )
+            notes.add(item)
+            // AI 키가 있으면 동의어·반의어 문제 재료를 미리 만들어 둔다 (퀴즈 중에는 네트워크 불필요)
+            if dictionary.hasClaudeKey {
+                Task { _ = await notes.generateQuizMaterial(for: [item.id], using: dictionary) }
+            }
         } label: {
             Label(saved ? "노트에 저장됨" : "노트에 저장", systemImage: saved ? "checkmark" : "bookmark")
         }
