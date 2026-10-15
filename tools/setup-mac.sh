@@ -13,6 +13,7 @@
 #   ./tools/setup-mac.sh --skip-tests  # 단위 테스트 생략
 #   ./tools/setup-mac.sh --reset-key   # Deepgram API 키 다시 입력
 #   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
+#   ./tools/setup-mac.sh --watch-only  # Apple Watch 앱만 다시 빌드·설치
 #
 # 환경 변수로 자동 탐지 값을 덮어쓸 수 있습니다:
 #   TEAM_ID=ABCDE12345  BUNDLE_ID=com.me.listenclear  IPHONE_ID=<udid>  WATCH_ID=<udid>
@@ -26,12 +27,13 @@ LOG="$BUILD_DIR/setup.log"
 mkdir -p "$BUILD_DIR"
 : > "$LOG"
 
-SKIP_TESTS=0; RESET_KEY=0; BUILD_ONLY=0
+SKIP_TESTS=0; RESET_KEY=0; BUILD_ONLY=0; WATCH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
     --reset-key)  RESET_KEY=1 ;;
     --build-only) BUILD_ONLY=1 ;;
+    --watch-only) WATCH_ONLY=1; SKIP_TESTS=1 ;;
     *) echo "알 수 없는 옵션: $arg"; exit 2 ;;
   esac
 done
@@ -213,6 +215,13 @@ if [ "$BUILD_ONLY" = 1 ]; then
   exit 0
 fi
 
+# 로그에서 이번 단계의 오류 줄만 골라 보여 준다
+show_errors_since() {
+  tail -n +"$1" "$LOG" | grep -E "error:|warning: .*(provisioning|signing|Signing)|Developer Mode|not (connected|available|paired)|Unable to|failed" \
+    | grep -v "^\$ " | sort -u | head -n 15 | sed 's/^/      /'
+}
+
+if [ "$WATCH_ONLY" = 0 ]; then
 echo "    iPhone용 빌드 중… (처음에는 몇 분 걸립니다)"
 run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build \
   || fail "iPhone 앱 빌드에 실패했습니다."
@@ -223,19 +232,33 @@ ok "iPhone 앱 빌드 완료"
 run xcrun devicectl device install app --device "$IPHONE_ID" "$APP" \
   || fail "iPhone 설치에 실패했습니다. iPhone 잠금을 풀고 다시 실행해 주세요."
 ok "iPhone에 설치"
+fi
+
+if [ "$WATCH_ONLY" = 1 ] && [ -z "$WATCH_ID" ]; then
+  fail "Apple Watch를 찾지 못했습니다. Watch를 손목에 차고 잠금을 푼 뒤, Watch의 설정 > 개인정보 보호 및 보안 > 개발자 모드를 켜고 다시 실행해 주세요."
+fi
 
 if [ -n "$WATCH_ID" ]; then
   echo "    Watch용 빌드 중…"
+  WATCH_LOG_START=$(( $(wc -l < "$LOG") + 1 ))
   if run "${XB[@]}" -scheme ListenClearWatch -destination "platform=watchOS,id=$WATCH_ID" build; then
     WATCH_APP="$BUILD_DIR/DerivedData/Build/Products/Debug-watchos/ListenClearWatch.app"
     if run xcrun devicectl device install app --device "$WATCH_ID" "$WATCH_APP"; then
       ok "Apple Watch에 설치"
     else
-      warn "Watch 설치에 실패했습니다. Watch를 손목에 차고 잠금을 푼 뒤 다시 실행하거나, iPhone의 Watch 앱 > 사용 가능한 앱에서 설치해 주세요."
+      warn "Watch 설치에 실패했습니다. 원인으로 보이는 줄:"
+      show_errors_since "$WATCH_LOG_START"
+      echo "      Watch를 손목에 차고 잠금을 푼 뒤 ./tools/setup-mac.sh --watch-only 로 다시 시도해 주세요."
     fi
   else
-    warn "Watch 앱 빌드에 실패했습니다. 로그($LOG)를 Claude에게 보내 주세요."
+    warn "Watch 앱 빌드에 실패했습니다. 원인으로 보이는 줄:"
+    show_errors_since "$WATCH_LOG_START"
+    echo "      위 내용을 Claude에게 보내 주세요. (전체 로그: $LOG)"
   fi
+fi
+
+if [ "$WATCH_ONLY" = 1 ]; then
+  exit 0
 fi
 
 if run xcrun devicectl device process launch --device "$IPHONE_ID" "$BUNDLE_ID"; then
