@@ -101,6 +101,11 @@ public enum SegmentLogCSV {
         public var reason: CommitReason?
         public var continues: Bool
         public var text: String
+
+        /// 마지막 단어가 . ? ! 로 끝나는지
+        public var endsSentence: Bool {
+            TimedWord(text: String(text.split(separator: " ").last ?? ""), start: 0, end: 0).endsSentence
+        }
     }
 
     /// `make`로 저장한 CSV를 다시 읽는다. 형식이 맞지 않는 줄은 건너뛴다.

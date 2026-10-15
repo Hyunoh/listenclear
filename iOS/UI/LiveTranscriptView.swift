@@ -22,9 +22,14 @@ struct LiveTranscriptView: View {
             if settings.showDiagnostics {
                 DiagnosticsPanel()
             }
+            if canReplay {
+                PlaybackControls(player: player, url: model.lastAudioURL)
+            }
             actionBar
         }
         .background(Color(.systemGroupedBackground))
+        .onAppear(perform: syncPlayer)
+        .onChange(of: model.lastAudioURL) { _, _ in syncPlayer() }
         .onDisappear { player.stop() }
     }
 
@@ -110,13 +115,13 @@ struct LiveTranscriptView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 60)
                     }
-                    ForEach(model.units) { unit in
-                        UnitRow(unit: unit, showReason: settings.showCommitReason, playState: playState(unit))
+                    ForEach(Array(model.units.enumerated()), id: \.element.id) { position, unit in
+                        UnitRow(unit: unit, showReason: settings.showCommitReason, playState: playState(position))
                             .contentShape(Rectangle())
-                            .onTapGesture { tap(unit) }
+                            .onTapGesture { tap(position) }
                     }
                     if canReplay {
-                        Text("문장을 누르면 그 구간만 다시 들을 수 있습니다. 같은 문장을 다시 누르면 멈춥니다.")
+                        Text("문장을 누르면 그 구간을 한 번 다시 듣습니다. 같은 범위를 되풀이하려면 아래 ‘반복’을 켜 주세요.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -142,15 +147,23 @@ struct LiveTranscriptView: View {
         !model.isRecording && !model.isFinishing && model.lastAudioURL != nil && !model.units.isEmpty
     }
 
-    private func playState(_ unit: CommittedUnit) -> UnitRow.PlayState {
-        guard canReplay, let current = player.current,
-              current.url == model.lastAudioURL, current.index == unit.index else { return .none }
+    private func playState(_ position: Int) -> UnitRow.PlayState {
+        guard canReplay, player.isActive(url: model.lastAudioURL, position: position) else { return .none }
         return player.isPlaying ? .playing : .paused
     }
 
-    private func tap(_ unit: CommittedUnit) {
+    private func tap(_ position: Int) {
+        guard canReplay else { return }
+        syncPlayer()
+        player.tap(position: position)
+    }
+
+    /// 방금 마친 세션의 오디오와 문장 목록을 재생기에 넘긴다
+    private func syncPlayer() {
         guard canReplay, let url = model.lastAudioURL else { return }
-        player.toggle(url: url, index: unit.index, start: unit.start, end: unit.end)
+        player.setSource(url: url, items: model.units.map {
+            PlaybackRange.Item(index: $0.index, start: $0.start, end: $0.end, endsSentence: $0.endsSentence)
+        })
     }
 
     static func format(_ seconds: Double) -> String {

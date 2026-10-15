@@ -4,7 +4,7 @@ import ListenCore
 /// 세션 상세 (화면 설계 P3): 문장을 누르면 그 구간만 다시 듣는다 (PRD F6).
 /// - 위: 날짜·길이·문장 수
 /// - 가운데: 문장 카드 (구간 시각, 원문, 확정 이유 배지). 재생 중인 문장은 강조한다.
-/// - 아래: 속도(0.75x/1.0x) · 이전/재생/다음 · 구간 반복
+/// - 아래: 재생 범위(구간/문장) · 속도 · 이전/재생/다음 · 반복
 struct SessionDetailView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var player: SegmentPlayer
@@ -23,7 +23,7 @@ struct SessionDetailView: View {
                     if let error = player.errorText {
                         Section { Text(error).font(.footnote).foregroundStyle(.red) }
                     }
-                    if model.isRecording || model.isFinishing {
+                    if isBusy {
                         Section {
                             Text("녹음 중에는 다시 듣기를 할 수 없습니다. 녹음을 마친 뒤 이용해 주세요.")
                                 .font(.footnote)
@@ -35,30 +35,31 @@ struct SessionDetailView: View {
                             Text("이 세션에는 문장 기록이 없습니다.")
                                 .foregroundStyle(.secondary)
                         }
-                        ForEach(rows) { row in
+                        ForEach(Array(rows.enumerated()), id: \.offset) { position, row in
+                            let active = player.isActive(url: session.audioURL, position: position)
                             SegmentCard(
                                 row: row,
                                 showReason: settings.showCommitReason,
-                                isCurrent: isCurrent(row),
-                                isPlaying: isCurrent(row) && player.isPlaying
+                                isCurrent: active,
+                                isPlaying: active && player.isPlaying
                             )
                             .contentShape(Rectangle())
-                            .onTapGesture { tap(row) }
-                            .id(row.index)
-                            .listRowBackground(isCurrent(row) ? Color.lcAccent.opacity(0.10) : Color(.secondarySystemGroupedBackground))
+                            .onTapGesture { tap(position) }
+                            .id(position)
+                            .listRowBackground(active ? Color.lcAccent.opacity(0.10) : Color(.secondarySystemGroupedBackground))
                         }
                     } footer: {
                         if !rows.isEmpty {
-                            Text("문장을 누르면 그 구간만 재생합니다. 재생 중인 문장을 다시 누르면 멈춥니다.")
+                            Text("문장을 누르면 한 번 재생합니다. 재생 범위를 ‘문장’으로 바꾸면 이어지는 조각을 문장 끝까지 묶어 재생하고, ‘반복’을 켜면 같은 범위를 되풀이합니다.")
                         }
                     }
                 }
-                .onChange(of: player.current) { _, current in
-                    guard let current, current.url == session.audioURL else { return }
-                    withAnimation { proxy.scrollTo(current.index, anchor: .center) }
+                .onChange(of: player.playing) { _, playing in
+                    guard let playing, playing.url == session.audioURL else { return }
+                    withAnimation { proxy.scrollTo(playing.positions.lowerBound, anchor: .center) }
                 }
             }
-            controlBar
+            PlaybackControls(player: player, url: session.audioURL, disabled: rows.isEmpty || isBusy)
         }
         .navigationTitle(session.timeLabel)
         .navigationBarTitleDisplayMode(.inline)
@@ -90,81 +91,22 @@ struct SessionDetailView: View {
         }
     }
 
-    // MARK: - 아래
-
-    private var controlBar: some View {
-        HStack(spacing: 12) {
-            Picker("속도", selection: $player.rate) {
-                Text("0.75x").tag(Float(0.75))
-                Text("1.0x").tag(Float(1.0))
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 120)
-
-            Spacer(minLength: 0)
-
-            Button { step(-1) } label: { Image(systemName: "backward.end.fill") }
-                .accessibilityLabel("이전 문장")
-            Button(action: playPause) {
-                Image(systemName: player.isPlaying && isThisSession ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 40))
-            }
-            .accessibilityLabel(player.isPlaying ? "일시정지" : "재생")
-            Button { step(1) } label: { Image(systemName: "forward.end.fill") }
-                .accessibilityLabel("다음 문장")
-
-            Spacer(minLength: 0)
-
-            Toggle(isOn: $player.repeats) {
-                Image(systemName: "repeat")
-            }
-            .toggleStyle(.button)
-            .accessibilityLabel("구간 반복")
-        }
-        .font(.title3)
-        .disabled(rows.isEmpty || model.isRecording || model.isFinishing)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-
     // MARK: - 동작
 
-    private var isThisSession: Bool { player.current?.url == session.audioURL }
-
-    private func isCurrent(_ row: SegmentLogCSV.Row) -> Bool {
-        isThisSession && player.current?.index == row.index
-    }
+    private var isBusy: Bool { model.isRecording || model.isFinishing }
 
     private func load() {
         guard let csv = session.csvURL,
               let content = try? String(contentsOf: csv, encoding: .utf8) else { return }
         rows = SegmentLogCSV.parse(content)
+        player.setSource(url: session.audioURL, items: rows.map {
+            PlaybackRange.Item(index: $0.index, start: $0.start, end: $0.end, endsSentence: $0.endsSentence)
+        })
     }
 
-    private func tap(_ row: SegmentLogCSV.Row) {
-        guard !model.isRecording, !model.isFinishing else { return }
-        player.toggle(url: session.audioURL, index: row.index, start: row.start, end: row.end)
-    }
-
-    private func playPause() {
-        if player.isPlaying && isThisSession {
-            player.pause()
-        } else if isThisSession {
-            player.resume()
-        } else if let first = rows.first {
-            tap(first)
-        }
-    }
-
-    /// 이전(-1)·다음(+1) 문장으로 이동해 재생한다
-    private func step(_ delta: Int) {
-        guard !rows.isEmpty else { return }
-        let position = rows.firstIndex { isCurrent($0) }
-        let target = position.map { min(max($0 + delta, 0), rows.count - 1) } ?? 0
-        let row = rows[target]
-        guard !model.isRecording, !model.isFinishing else { return }
-        player.play(.init(url: session.audioURL, index: row.index, start: row.start, end: row.end))
+    private func tap(_ position: Int) {
+        guard !isBusy else { return }
+        player.tap(position: position)
     }
 }
 

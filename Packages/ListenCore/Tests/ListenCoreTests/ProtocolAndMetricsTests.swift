@@ -110,7 +110,7 @@ final class MetricsTests: XCTestCase {
     }
 
     func testPresetSummary() {
-        XCTAssertEqual(SegmentPolicyConfig.balanced.summary, "쉼 0.6초 · 6초 · 18단어")
+        XCTAssertEqual(SegmentPolicyConfig.balanced.summary, "쉼 0.8초 · 9초 · 26단어")
         XCTAssertEqual(SegmentPolicyConfig.preset(.custom, custom: .fast), .fast)
     }
 }

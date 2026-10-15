@@ -80,8 +80,10 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
     }
 
     public static let fast = SegmentPolicyConfig(pauseSec: 0.4, maxSec: 4, maxWords: 12, clauseMinWords: 6)
-    public static let balanced = SegmentPolicyConfig(pauseSec: 0.6, maxSec: 6, maxWords: 18, clauseMinWords: 10)
-    public static let complete = SegmentPolicyConfig(pauseSec: 0.9, maxSec: 10, maxWords: 28, clauseMinWords: 16)
+    /// 2026-10-15: 실사용에서 문장이 너무 잘게 나뉜다는 의견 → 0.6초/6초/18단어/쉼표 10단어에서 늘렸다.
+    /// (화면에는 인식 중인 단어가 바로 흐린 글씨로 나오므로 체감 표시 속도에는 영향이 없다)
+    public static let balanced = SegmentPolicyConfig(pauseSec: 0.8, maxSec: 9, maxWords: 26, clauseMinWords: 16)
+    public static let complete = SegmentPolicyConfig(pauseSec: 1.0, maxSec: 12, maxWords: 36, clauseMinWords: 22)
 
     public static func preset(_ preset: SegmentPreset, custom: SegmentPolicyConfig? = nil) -> SegmentPolicyConfig {
         switch preset {
@@ -132,6 +134,8 @@ public struct CommittedUnit: Equatable, Sendable, Identifiable {
     public var start: Double { words.first?.start ?? 0 }
     public var end: Double { words.last?.end ?? 0 }
     public var duration: Double { end - start }
+    /// 마지막 단어가 문장부호(. ? !)로 끝나는지
+    public var endsSentence: Bool { words.last?.endsSentence ?? false }
 }
 
 /// 단어 스트림과 무음 신호로 발화 단위를 확정한다 (TRD 5.6).

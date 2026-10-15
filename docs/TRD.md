@@ -196,10 +196,10 @@ protocol TranscriptionEngine: AnyObject, Sendable {
 struct TimedWord: Sendable { let text: String; let start: Double; let end: Double
                              let engineFinal: Bool; let trailingPunct: Character? }
 struct SegmentPolicyConfig: Sendable, Codable {
-    var pauseSec = 0.6, maxSec = 6.0, maxWords = 18
+    var pauseSec = 0.8, maxSec = 9.0, maxWords = 26
     var punctPauseSec = 0.3, minWords = 2, soloPauseSec = 1.5
     var commitOnSentenceEnd = true, clauseMinWords: Int   // 문장 끝 즉시 확정, 긴 절의 쉼표 확정
-    static let fast = …(0.4, 4, 12, 6), balanced = …(0.6, 6, 18, 10), complete = …(0.9, 10, 28, 16)
+    static let fast = …(0.4, 4, 12, 6), balanced = …(0.8, 9, 26, 16), complete = …(1.0, 12, 36, 22)  // 2026-10-15 조정 (이전 균형 0.6/6/18/10)
 }
 enum CommitReason: String, Codable { case punctuation, pause, maxDuration, maxWords, merged, sessionEnd }
 struct CommittedUnit { let words: [TimedWord]; let start: Double; let end: Double
@@ -437,7 +437,7 @@ final class SegmentPolicy {
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
 | **Phase 0** 기술 검증 | Watch 마이크 → iPhone → Deepgram/Apple → Watch 표시 + 지연 계측 + `SegmentPolicy`(균형 프리셋). 화면 꺼짐·iPhone 잠금 상태 유지 검증 | 손목을 내리고 iPhone을 잠근 상태로 10분 유지, 종단 지연 p50 측정, 쉼 없는 발화에서 확정 지연과 단위 길이 측정 |
-| Phase 1 | iPhone 세션·저장·구간 재생·엔진 전환·OpenAI 엔진 | 세션 기록과 구간 재생 동작 |
+| Phase 1 | iPhone 세션·저장·구간 재생·엔진 전환·OpenAI 엔진 | 세션 기록과 구간 재생 동작. 구간 재생: `SegmentPlayer`(AVAudioEngine + TimePitch, 구간 버퍼 읽기 → `PlaybackGain` 음량 보정 → 재생, 반복은 재생 완료 시 다시 예약), 범위 계산 `PlaybackRange`(ListenCore, 테스트 포함) |
 | Phase 2 | Watch 완성(엔진 토글, 조회, 번역 보기, 오프라인 버퍼) | watchOS 10 시뮬레이터 + 실기기 동작 |
 | Phase 3 | 사전·LLM 풀이·노트·퀴즈 | ListenCore 테스트 통과 |
 | Phase 4 | 번역 3종 + 검증 | 문장 수 1:1 테스트 통과 |
@@ -455,7 +455,7 @@ final class SegmentPolicy {
   - `ProvisioningProfileReader`: 무료(7일)/유료(365일) 샘플 프로필
   - `AudioChunkHeader` 인코드/디코드, `SegmentTimeline` 엔진 전환 오프셋
   - `SegmentPolicy`
-    - 0.6초 쉼으로 확정
+    - 0.6초 쉼으로 확정 (규칙 테스트는 고정 설정 0.6/6/18/10 사용, 균형 기본값은 별도 테스트)
     - 문장부호 + 0.3초 확정
     - 25단어 연속 발화 → 쉼표/접속사 앞에서 분할하고 `continues` 설정
     - 구두점·접속사가 없는 긴 발화 → 단어 경계에서 분할
