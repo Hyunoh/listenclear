@@ -5,6 +5,7 @@ import ListenCore
 struct LiveTranscriptView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
+    @ObservedObject var player: SegmentPlayer
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,6 +25,7 @@ struct LiveTranscriptView: View {
             actionBar
         }
         .background(Color(.systemGroupedBackground))
+        .onDisappear { player.stop() }
     }
 
     private var header: some View {
@@ -109,7 +111,14 @@ struct LiveTranscriptView: View {
                             .padding(.top, 60)
                     }
                     ForEach(model.units) { unit in
-                        UnitRow(unit: unit, showReason: settings.showCommitReason)
+                        UnitRow(unit: unit, showReason: settings.showCommitReason, playState: playState(unit))
+                            .contentShape(Rectangle())
+                            .onTapGesture { tap(unit) }
+                    }
+                    if canReplay {
+                        Text("문장을 누르면 그 구간만 다시 들을 수 있습니다. 같은 문장을 다시 누르면 멈춥니다.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     if !model.openText.isEmpty {
                         Text(model.openText)
@@ -126,6 +135,24 @@ struct LiveTranscriptView: View {
         }
     }
 
+    // MARK: - 구간 재생 (녹음을 마친 뒤)
+
+    /// 녹음을 마치고 오디오가 저장된 상태에서만 다시 듣기를 할 수 있다
+    private var canReplay: Bool {
+        !model.isRecording && !model.isFinishing && model.lastAudioURL != nil && !model.units.isEmpty
+    }
+
+    private func playState(_ unit: CommittedUnit) -> UnitRow.PlayState {
+        guard canReplay, let current = player.current,
+              current.url == model.lastAudioURL, current.index == unit.index else { return .none }
+        return player.isPlaying ? .playing : .paused
+    }
+
+    private func tap(_ unit: CommittedUnit) {
+        guard canReplay, let url = model.lastAudioURL else { return }
+        player.toggle(url: url, index: unit.index, start: unit.start, end: unit.end)
+    }
+
     static func format(_ seconds: Double) -> String {
         let s = Int(seconds)
         return String(format: "%02d:%02d", s / 60, s % 60)
@@ -133,14 +160,24 @@ struct LiveTranscriptView: View {
 }
 
 private struct UnitRow: View {
+    enum PlayState { case none, playing, paused }
+
     let unit: CommittedUnit
     let showReason: Bool
+    var playState: PlayState = .none
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            (Text(unit.text) + Text(unit.continues ? " …" : "").foregroundColor(.orange))
-                .font(.system(.title3, design: .serif))
-                .textSelection(.enabled)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if playState != .none {
+                    Image(systemName: playState == .playing ? "speaker.wave.2.fill" : "pause.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Color.lcAccent)
+                }
+                (Text(unit.text) + Text(unit.continues ? " …" : "").foregroundColor(.orange))
+                    .font(.system(.title3, design: .serif))
+                    .foregroundStyle(playState == .none ? Color.primary : Color.lcAccent)
+            }
             if showReason {
                 Text("확정 이유: \(unit.reason.label) · \(unit.words.count)단어 · \(String(format: "%.1f", unit.duration))초")
                     .font(.caption2.weight(.semibold))

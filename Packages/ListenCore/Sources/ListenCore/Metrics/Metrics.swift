@@ -90,4 +90,65 @@ public enum SegmentLogCSV {
         }
         return lines.joined(separator: "\n") + "\n"
     }
+
+    /// 저장된 로그 한 줄 = 발화 단위 하나 (세션 상세 화면·구간 재생용)
+    public struct Row: Equatable, Sendable, Identifiable {
+        public var id: Int { index }
+        public var index: Int
+        public var start: Double
+        public var end: Double
+        public var words: Int
+        public var reason: CommitReason?
+        public var continues: Bool
+        public var text: String
+    }
+
+    /// `make`로 저장한 CSV를 다시 읽는다. 형식이 맞지 않는 줄은 건너뛴다.
+    public static func parse(_ csv: String) -> [Row] {
+        var rows: [Row] = []
+        for line in csv.split(whereSeparator: \.isNewline).dropFirst() {
+            let fields = splitFields(String(line))
+            guard fields.count >= 12,
+                  let index = Int(fields[0]),
+                  let start = Double(fields[1]),
+                  let end = Double(fields[2]),
+                  let words = Int(fields[4]) else { continue }
+            rows.append(Row(index: index, start: start, end: end, words: words,
+                            reason: CommitReason(rawValue: fields[5]),
+                            continues: fields[6] == "1",
+                            text: fields[11]))
+        }
+        return rows
+    }
+
+    /// 큰따옴표로 감싼 칸(안의 쉼표, "" 이스케이프)을 처리하는 CSV 한 줄 분리
+    static func splitFields(_ line: String) -> [String] {
+        var fields: [String] = []
+        var current = ""
+        var inQuotes = false
+        var chars = Array(line)[...]
+        while let c = chars.popFirst() {
+            if inQuotes {
+                if c == "\"" {
+                    if chars.first == "\"" {
+                        current.append("\"")
+                        chars = chars.dropFirst()
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    current.append(c)
+                }
+            } else if c == "\"" {
+                inQuotes = true
+            } else if c == "," {
+                fields.append(current)
+                current = ""
+            } else {
+                current.append(c)
+            }
+        }
+        fields.append(current)
+        return fields
+    }
 }

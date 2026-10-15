@@ -23,7 +23,7 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            LiveTranscriptView(settings: model.settings)
+            LiveTranscriptView(settings: model.settings, player: model.player)
                 .tabItem { Label("실시간", systemImage: "waveform") }
             SessionsView()
                 .tabItem { Label("기록", systemImage: "clock.arrow.circlepath") }

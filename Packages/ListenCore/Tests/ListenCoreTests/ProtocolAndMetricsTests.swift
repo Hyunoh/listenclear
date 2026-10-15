@@ -84,6 +84,31 @@ final class MetricsTests: XCTestCase {
         XCTAssertTrue(csv[2].contains(",maxWords,1,100,"))
     }
 
+    func testCSVRoundTrip() {
+        let w = { (t: String, s: Double) in TimedWord(text: t, start: s, end: s + 0.2) }
+        let units = [
+            CommittedUnit(index: 0, words: [w("Sure,", 1.0), w("\"for", 1.3), w("here\",", 1.6), w("ok.", 1.9)],
+                          reason: .punctuation, continues: false, speechEndToCommitMs: 300, config: .balanced),
+            CommittedUnit(index: 1, words: [w("and", 2.5), w("then", 2.8)],
+                          reason: .clause, continues: true, speechEndToCommitMs: 120, config: .balanced)
+        ]
+        let rows = SegmentLogCSV.parse(SegmentLogCSV.make(units))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[0].text, "Sure, \"for here\", ok.", "쉼표·큰따옴표가 들어간 문장도 그대로 복원")
+        XCTAssertEqual(rows[0].start, 1.0, accuracy: 0.01)
+        XCTAssertEqual(rows[0].end, 2.1, accuracy: 0.01)
+        XCTAssertEqual(rows[0].reason, .punctuation)
+        XCTAssertEqual(rows[1].reason, .clause)
+        XCTAssertTrue(rows[1].continues)
+        XCTAssertEqual(rows[1].words, 2)
+    }
+
+    func testCSVParseSkipsBrokenLines() {
+        let csv = SegmentLogCSV.header + "\n" + "garbage line\n" + "1,2.00,3.00,1.00,2,pause,0,500,0.6,6.0,18,\"hello there\"\n"
+        let rows = SegmentLogCSV.parse(csv)
+        XCTAssertEqual(rows.map(\.text), ["hello there"])
+    }
+
     func testPresetSummary() {
         XCTAssertEqual(SegmentPolicyConfig.balanced.summary, "쉼 0.6초 · 6초 · 18단어")
         XCTAssertEqual(SegmentPolicyConfig.preset(.custom, custom: .fast), .fast)

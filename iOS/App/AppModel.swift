@@ -7,6 +7,8 @@ import ListenCore
 final class AppModel: ObservableObject {
     let settings = AppSettings()
     let connectivity = PhoneSessionManager()
+    /// 문장 구간 재생 (기록 상세·녹음을 마친 실시간 화면에서 사용)
+    let player = SegmentPlayer()
     private let router = EngineRouter()
     private let phoneMic = PhoneMicSource()
     private var policy = SegmentPolicy()
@@ -28,6 +30,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var timeline: Double = 0
     @Published private(set) var engineLatency = LatencyStats()
     @Published private(set) var lastCSV: URL?
+    /// 방금 마친 세션의 오디오. 실시간 화면에서 문장을 누르면 이 파일의 해당 구간을 재생한다.
+    @Published private(set) var lastAudioURL: URL?
     @Published private(set) var droppedChunks = 0
 
     // MARK: 내부 상태
@@ -54,6 +58,9 @@ final class AppModel: ObservableObject {
             if reachable { self?.sendState() }
         }
         connectivity.activate()
+
+        // Watch 대기 모드처럼 iPhone 오디오 세션이 이미 켜져 있으면 그대로 두고 재생한다
+        player.isAudioSessionShared = { [weak self] in self?.phoneMic.isRunning ?? false }
 
         router.onEvent = { [weak self] event in self?.handleEngine(event) }
         router.onNotice = { [weak self] text in self?.notice = text; self?.sendState() }
@@ -92,6 +99,8 @@ final class AppModel: ObservableObject {
         droppedChunks = 0
         engineLatency.reset()
         lastCSV = nil
+        lastAudioURL = nil
+        player.stop()
         policy = SegmentPolicy(config: settings.segmentConfig)
 
         let id = SessionArchive.newSessionID()
@@ -133,6 +142,7 @@ final class AppModel: ObservableObject {
             writer = nil
             if let id = sessionID {
                 lastCSV = SessionArchive.saveCSV(units, id: id)
+                lastAudioURL = SessionArchive.audioURL(for: id)
             }
             isFinishing = false
             activeEngine = nil

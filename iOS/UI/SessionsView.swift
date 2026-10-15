@@ -1,8 +1,8 @@
 import SwiftUI
 import AVFoundation
+import ListenCore
 
-/// 기록 탭 (Phase 0): 저장된 세션의 오디오와 발화 단위 로그(CSV)를 보여 주고 내보낸다.
-/// 문장별 구간 재생·번역이 있는 세션 상세 화면은 Phase 1에서 제공한다.
+/// 기록 탭: 저장된 세션을 날짜별로 보여 준다. 세션을 누르면 상세 화면에서 문장별로 다시 들을 수 있다.
 struct SessionsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var sessions: [SessionFile] = []
@@ -17,15 +17,21 @@ struct SessionsView: View {
                 ForEach(groupedDays, id: \.self) { day in
                     Section(day) {
                         ForEach(sessions.filter { $0.dayLabel == day }) { session in
-                            SessionRow(session: session)
+                            NavigationLink {
+                                SessionDetailView(player: model.player, settings: model.settings, session: session)
+                            } label: {
+                                SessionRow(session: session)
+                            }
                         }
                         .onDelete { offsets in delete(day: day, offsets: offsets) }
                     }
                 }
-                Section {
-                    Text("문장을 눌러 해당 구간만 다시 듣는 세션 상세 화면은 Phase 1에서 제공됩니다.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if !sessions.isEmpty {
+                    Section {
+                        Text("세션을 누르면 문장별로 그 구간만 다시 들을 수 있습니다. 왼쪽으로 밀면 삭제합니다.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle("기록")
@@ -70,14 +76,6 @@ private struct SessionRow: View {
                     .font(.system(.body, design: .serif))
                     .lineLimit(2)
             }
-            HStack(spacing: 16) {
-                ShareLink(item: session.audioURL) { Label("오디오", systemImage: "waveform") }
-                if let csv = session.csvURL {
-                    ShareLink(item: csv) { Label("로그 CSV", systemImage: "tablecells") }
-                }
-            }
-            .font(.footnote)
-            .buttonStyle(.borderless)
         }
         .padding(.vertical, 4)
     }
@@ -129,13 +127,10 @@ struct SessionFile: Identifiable {
         return Double(file.length) / file.fileFormat.sampleRate
     }
 
-    /// CSV 두 번째 줄의 마지막 칸(text)
+    /// CSV의 첫 문장
     private static func firstText(in csv: URL) -> String? {
         guard let content = try? String(contentsOf: csv, encoding: .utf8) else { return nil }
-        let lines = content.split(separator: "\n")
-        guard lines.count > 1, let quote = lines[1].firstIndex(of: "\"") else { return nil }
-        return String(lines[1][quote...]).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-            .replacingOccurrences(of: "\"\"", with: "\"")
+        return SegmentLogCSV.parse(content).first?.text
     }
 
     private static let dayFormatter: DateFormatter = {
