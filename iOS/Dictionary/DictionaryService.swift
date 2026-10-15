@@ -6,6 +6,7 @@ import ListenCore
 /// 1) Oxford Learner's에서 고른 그대로 검색 → 2) 없으면 기본형(went → go)으로 다시 검색
 /// 3) 그래도 없으면 AI 풀이(Claude, 키가 있을 때) — 출처를 구분해 표시한다.
 /// Oxford 결과에는 DeepL로 한국어 뜻을 붙인다(키가 있을 때).
+/// 동의어·반의어는 Thesaurus.com에서 따로 가져온다 (`thesaurus(_:)`).
 final class DictionaryService {
     struct Result {
         var entry: DictionaryEntry?
@@ -29,6 +30,7 @@ final class DictionaryService {
     }()
 
     var claudeModel: () -> ClaudeAPI.Model = { .opus }
+    private var thesaurusCache: [String: ThesaurusResult] = [:]
 
     init(translator: TranslationService) {
         self.translator = translator
@@ -64,13 +66,23 @@ final class DictionaryService {
         return try ClaudeAPI.parse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
     }
 
-    /// 퀴즈 재료(동의어·반의어·오답 보기)를 AI로 만든다 (노트 저장 직후, PRD F3-2)
-    func quizMaterial(for note: NoteItem) async throws -> QuizMaterial {
-        guard let key = KeychainStore.get(.anthropic) else { throw ClaudeAPI.APIError.missingKey }
-        let request = try ClaudeAPI.makeQuizMaterialRequest(key: key, model: claudeModel(), expression: note.expression,
-                                                            definition: note.definition, sentence: note.heardSentence)
-        let (data, response) = try await session.data(for: request)
-        return try ClaudeAPI.parseQuizMaterial(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+    /// Thesaurus.com 동의어·반의어 (무료, 같은 단어는 앱 실행 중 한 번만 가져온다)
+    func thesaurus(_ word: String) async -> ThesaurusResult? {
+        let key = LookupText.normalize(word)
+        guard !key.isEmpty else { return nil }
+        if let cached = thesaurusCache[key] { return cached }
+        let url = ThesaurusParser.searchURL(key)
+        guard let fetched = try? await session.data(from: url),
+              (fetched.1 as? HTTPURLResponse)?.statusCode == 200,
+              let html = String(data: fetched.0, encoding: .utf8),
+              let result = ThesaurusParser.parse(html: html, query: key, pageURL: url) else { return nil }
+        thesaurusCache[key] = result
+        return result
+    }
+
+    /// 퀴즈 재료 = Thesaurus.com 동의어·반의어 (PRD F3-2, AI 비용 없이)
+    func quizMaterial(for note: NoteItem) async -> QuizMaterial? {
+        await thesaurus(note.expression)?.quizMaterial
     }
 
     // MARK: - 내부

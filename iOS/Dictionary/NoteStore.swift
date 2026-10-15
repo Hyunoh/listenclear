@@ -44,12 +44,12 @@ final class NoteStore: ObservableObject {
     /// 동의어·반의어 문제 재료가 아직 없는 노트
     var itemsWithoutQuizMaterial: [NoteItem] { items.filter { $0.quiz == nil } }
 
-    /// AI로 퀴즈 재료를 만들어 붙인다 (키가 없거나 실패하면 그대로 두고 뜻 문제만 낸다)
+    /// Thesaurus.com에서 동의어·반의어를 가져와 퀴즈 재료로 붙인다 (실패하면 그대로 두고 뜻 문제만 낸다)
     func generateQuizMaterial(for ids: [UUID], using dictionary: DictionaryService) async -> Int {
         var made = 0
         for id in ids {
             guard let note = items.first(where: { $0.id == id }), note.quiz == nil,
-                  let material = try? await dictionary.quizMaterial(for: note) else { continue }
+                  let material = await dictionary.quizMaterial(for: note) else { continue }
             setQuizMaterial(material, for: id)
             made += 1
         }

@@ -77,27 +77,42 @@ final class QuizTests: XCTestCase {
         XCTAssertEqual(kinds, [.meaning, .synonym, .antonym], "세 유형을 섞어 낸다")
     }
 
-    func testIncompleteMaterialFallsBackToMeaning() {
-        let material = QuizMaterial(synonyms: ["big"], antonyms: [], synonymDistractors: ["quick"], antonymDistractors: [])
+    func testThesaurusMaterialWithoutDistractorsUsesOppositeAndFallbackWords() {
+        // Thesaurus.com 재료: 동의어·반의어만 있고 오답 보기는 없다
+        let material = ThesaurusResult(word: "happy", synonyms: ["glad", "cheerful", "joyful"], antonyms: ["sad", "miserable"]).quizMaterial
+        let note = notes(1, material: material)
+        var rng = SeededGenerator(seed: 5)
+        var sawSynonym = false, sawAntonym = false
+        for _ in 0..<30 {
+            let q = QuizBuilder.questions(for: note, allNotes: note, using: &rng)[0]
+            XCTAssertEqual(Set(q.choices).count, 4)
+            switch q.kind {
+            case .synonym:
+                sawSynonym = true
+                XCTAssertTrue(material.synonyms.contains(q.answer))
+                XCTAssertEqual(q.choices.filter { material.synonyms.contains($0) }.count, 1, "다른 동의어는 오답으로 쓰지 않는다")
+                XCTAssertTrue(q.choices.contains { material.antonyms.contains($0) }, "반의어를 오답으로 먼저 쓴다")
+            case .antonym:
+                sawAntonym = true
+                XCTAssertTrue(material.antonyms.contains(q.answer))
+                XCTAssertEqual(q.choices.filter { material.antonyms.contains($0) }.count, 1)
+            case .meaning:
+                break
+            }
+        }
+        XCTAssertTrue(sawSynonym && sawAntonym)
+    }
+
+    func testNoAntonymsMeansNoAntonymQuestion() {
+        let material = QuizMaterial(synonyms: ["big"], antonyms: [], synonymDistractors: [], antonymDistractors: [])
         var rng = SeededGenerator(seed: 4)
         let all = notes(5, material: material)
-        XCTAssertTrue(QuizBuilder.questions(for: all, allNotes: all, using: &rng).allSatisfy { $0.kind == .meaning })
+        XCTAssertFalse(QuizBuilder.questions(for: all, allNotes: all, using: &rng).contains { $0.kind == .antonym })
     }
 
     func testOldNotesWithoutQuizFieldStillDecode() throws {
         let json = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","savedAt":0,"expression":"go","definition":"to move","heardSentence":"","source":"oxford"}]"#
         let items = try JSONDecoder().decode([NoteItem].self, from: Data(json.utf8))
         XCTAssertNil(items[0].quiz)
-    }
-
-    func testQuizMaterialRequestAndParse() throws {
-        let request = try ClaudeAPI.makeQuizMaterialRequest(key: "k", model: .haiku, expression: "chunk",
-                                                            definition: "a large part", sentence: "a big chunk of it")
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
-        XCTAssertEqual(body["model"] as? String, "claude-haiku-5-5")
-        let json = #"{"synonyms":["portion"],"antonyms":[],"synonymDistractors":["speed","noise","rule","habit"],"antonymDistractors":[]}"#
-        let escaped = String(data: try JSONEncoder().encode(json), encoding: .utf8)!
-        let data = Data(#"{"content":[{"type":"text","text":\#(escaped)}],"stop_reason":"end_turn"}"#.utf8)
-        XCTAssertEqual(try ClaudeAPI.parseQuizMaterial(status: 200, data: data).synonyms, ["portion"])
     }
 }

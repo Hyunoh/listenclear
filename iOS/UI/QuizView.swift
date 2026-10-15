@@ -34,36 +34,32 @@ struct QuizView: View {
         }
     }
 
-    /// 동의어·반의어 문제 안내 (AI 키가 있어야 재료를 만든다)
+    /// 동의어·반의어가 아직 없는 노트(이전에 저장했거나 가져오기에 실패한 것)를 Thesaurus.com에서 한꺼번에 가져온다
     @ViewBuilder
     private var materialSection: some View {
         let missing = notes.itemsWithoutQuizMaterial
         if !notes.items.isEmpty && !missing.isEmpty {
             Section {
-                if dictionary.hasClaudeKey {
-                    Button {
-                        Task {
-                            generating = true
-                            generateMessage = nil
-                            let made = await notes.generateQuizMaterial(for: missing.map(\.id), using: dictionary)
-                            generating = false
-                            generateMessage = made == missing.count
-                                ? "\(made)개 표현의 동의어·반의어 문제를 만들었습니다."
-                                : "\(made)/\(missing.count)개를 만들었습니다. 나머지는 잠시 뒤 다시 시도해 주세요."
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if generating { ProgressView().controlSize(.small) }
-                            Text("동의어·반의어 문제 만들기 (\(missing.count)개)")
-                        }
+                Button {
+                    Task {
+                        generating = true
+                        generateMessage = nil
+                        let made = await notes.generateQuizMaterial(for: missing.map(\.id), using: dictionary)
+                        generating = false
+                        generateMessage = made == missing.count
+                            ? "\(made)개 표현의 동의어·반의어를 가져왔습니다."
+                            : "\(made)/\(missing.count)개를 가져왔습니다. 나머지는 Thesaurus.com에 결과가 없거나 연결에 실패했습니다."
                     }
-                    .disabled(generating)
-                    if let generateMessage { Text(generateMessage).font(.footnote).foregroundStyle(.secondary) }
-                } else {
-                    Text("지금은 ‘뜻’ 문제만 나옵니다. 설정 > AI 풀이에 Anthropic API 키를 넣으면 동의어·반의어 문제도 함께 나옵니다.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                } label: {
+                    HStack(spacing: 6) {
+                        if generating { ProgressView().controlSize(.small) }
+                        Text("동의어·반의어 가져오기 (\(missing.count)개)")
+                    }
                 }
+                .disabled(generating)
+                if let generateMessage { Text(generateMessage).font(.footnote).foregroundStyle(.secondary) }
+            } footer: {
+                Text("동의어·반의어(Thesaurus.com)가 있는 표현은 동의어·반의어 문제도 함께 나옵니다.")
             }
         }
     }

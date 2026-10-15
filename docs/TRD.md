@@ -357,6 +357,7 @@ final class SegmentPolicy {
 - AI 풀이: Claude Messages API를 HTTP로 직접 호출(Swift SDK 없음). 기본 `claude-opus-5-5`(설정에서 Sonnet 5.5·Haiku 5.5 선택), `output_config: {effort: "low", format: json_schema}`, Opus·Sonnet은 `fallbacks: "default"` + `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason == "refusal"`은 오류로 표시한다. 결과 필드: headword, partOfSpeech, definition, koreanMeaning, meaningInContext, example.
 - 선택 UI `SelectableWords`: ‘범위 선택’을 켜면 단어 탭 = 한 단어 조회, 길게 누른 채 끌기 = 범위 조회(문장 탭 재생·길게 눌러 번역은 그동안 꺼짐). 끌기는 SwiftUI DragGesture가 ScrollView 스크롤을 막아(실측) `UILongPressGestureRecognizer`(`UIGestureRecognizerRepresentable`, 0.3초·허용 이동 8pt)로 처리한다. 범위 선택 여부와 관계없이 같은 단어 배치(`WordFlowLayout`)로 그려 줄바꿈을 유지한다.
 - 노트 `NoteStore`: `Documents/notes.json`. 같은 날 같은 표현·같은 뜻은 한 번만 저장한다.
+- Thesaurus.com(F3-8): `ListenCore/Thesaurus/ThesaurusParser` — `https://www.thesaurus.com/browse/<단어>`. 사이트 구조를 미리 확인하지 못해 ① 페이지 데이터(JSON)의 `"synonyms":[{"term":…}]`·`"antonyms":[…]` ② "Synonyms for/Antonyms for" 제목 아래 `/browse/` 링크 순으로 시도(제목에 둘 다 있으면 경계로만 사용, 관련어 등 다른 제목 영역 제외). 사전 시트 2번째 페이지, 노트 저장 시 `QuizMaterial`로 저장.
 - Watch 단어 조회(F3-2, F3-5)는 이후 단계에서 추가한다.
 
 ---

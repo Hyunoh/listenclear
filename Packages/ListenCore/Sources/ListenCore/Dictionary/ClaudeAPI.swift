@@ -97,41 +97,6 @@ public enum ClaudeAPI {
                     user: "Expression: \(expression)\nSentence heard: \(sentence)")
     }
 
-    // MARK: 퀴즈 재료 (PRD F3-2)
-
-    static let quizSchema: [String: Any] = [
-        "type": "object",
-        "properties": [
-            "synonyms": ["type": "array", "items": ["type": "string"],
-                         "description": "1-3 common synonyms with the same meaning as used in the sentence. Empty if none."],
-            "antonyms": ["type": "array", "items": ["type": "string"],
-                         "description": "1-3 common antonyms of that meaning. Empty if there is no natural antonym."],
-            "synonymDistractors": ["type": "array", "items": ["type": "string"],
-                                   "description": "4 plausible but wrong choices for a synonym question (same part of speech, different meaning)."],
-            "antonymDistractors": ["type": "array", "items": ["type": "string"],
-                                   "description": "4 plausible but wrong choices for an antonym question (same part of speech, not opposite)."]
-        ],
-        "required": ["synonyms", "antonyms", "synonymDistractors", "antonymDistractors"],
-        "additionalProperties": false
-    ]
-
-    static let quizSystem = """
-    You write multiple-choice vocabulary quiz material for a Korean adult learning English. \
-    Use single words or short phrases at a similar level to the target expression. \
-    Never include the target expression itself, a correct synonym among the synonym distractors, \
-    or a correct antonym among the antonym distractors.
-    """
-
-    public static func makeQuizMaterialRequest(key: String, model: Model, expression: String, definition: String,
-                                               sentence: String) throws -> URLRequest {
-        try request(key: key, model: model, system: quizSystem, schema: quizSchema,
-                    user: "Expression: \(expression)\nMeaning: \(definition)\nSentence heard: \(sentence)")
-    }
-
-    public static func parseQuizMaterial(status: Int, data: Data) throws -> QuizMaterial {
-        try parseJSON(QuizMaterial.self, status: status, data: data)
-    }
-
     private static func request(key: String, model: Model, system: String, schema: [String: Any], user: String) throws -> URLRequest {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"

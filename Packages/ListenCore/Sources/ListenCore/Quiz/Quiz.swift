@@ -1,12 +1,12 @@
 import Foundation
 
-/// 동의어·반의어 문제 재료 (노트 저장 시 AI가 만들어 함께 저장, PRD F3-2)
+/// 동의어·반의어 문제 재료 (노트 저장 시 Thesaurus.com에서 가져와 함께 저장, PRD F3-2)
 public struct QuizMaterial: Codable, Equatable, Sendable {
     public var synonyms: [String]
     public var antonyms: [String]
-    /// 동의어 문제의 오답 보기 (뜻이 다른 단어)
+    /// 동의어 문제의 추가 오답 보기 (없으면 퀴즈를 낼 때 반의어·다른 노트·기본 단어에서 고른다)
     public var synonymDistractors: [String]
-    /// 반의어 문제의 오답 보기
+    /// 반의어 문제의 추가 오답 보기
     public var antonymDistractors: [String]
 
     public init(synonyms: [String], antonyms: [String], synonymDistractors: [String], antonymDistractors: [String]) {
@@ -54,7 +54,9 @@ public struct QuizQuestion: Equatable, Sendable, Identifiable {
 
 /// 노트 → 퀴즈 세트·문제 (PRD F3-2)
 /// - 저장 순서대로 20개씩 세트를 만든다 (마지막 세트는 남은 개수만큼).
-/// - 문제 유형은 뜻·동의어·반의어를 섞는다. 재료가 없는 유형은 건너뛴다(재료가 없으면 뜻 문제만).
+/// - 문제 유형은 뜻·동의어·반의어를 섞는다. 재료(Thesaurus.com)가 없는 유형은 건너뛴다.
+/// - 동의어 문제의 오답은 그 단어의 반의어 → 다른 노트의 동의어·반의어 → 기본 단어 순으로 고르고,
+///   그 단어의 동의어는 오답에서 뺀다(반의어 문제는 반대로).
 /// - 뜻 문제의 보기는 Oxford 영영 뜻이고, 보기마다 한국어 뜻을 힌트로 붙인다(화면에서 눌러야 보임).
 /// - 오답 보기는 다른 노트의 영영 뜻에서 고르고, 모자라면 내장 기본 보기에서 채운다.
 public enum QuizBuilder {
@@ -89,29 +91,36 @@ public enum QuizBuilder {
         for note in items.shuffled(using: &rng) {
             var kinds: [QuizKind] = [.meaning]
             if let m = note.quiz {
-                if !m.synonyms.isEmpty && Set(m.synonymDistractors).count >= 3 { kinds.append(.synonym) }
-                if !m.antonyms.isEmpty && Set(m.antonymDistractors).count >= 3 { kinds.append(.antonym) }
+                if !m.synonyms.isEmpty { kinds.append(.synonym) }
+                if !m.antonyms.isEmpty { kinds.append(.antonym) }
             }
             let kind = kinds.randomElement(using: &rng)!
             let answer: Choice
             var fromNotes: [Choice] = []
             var fallback: [Choice] = []
+            var excluded: Set<String> = []
             switch kind {
             case .meaning:
                 answer = Choice(text: note.definition, hint: note.korean)
                 fromNotes = allNotes
                     .filter { $0.id != note.id && $0.expression.lowercased() != note.expression.lowercased() }
                     .map { Choice(text: $0.definition, hint: $0.korean) }
+                    .shuffled(using: &rng)
                 fallback = fallbackMeanings.map { Choice(text: $0.english, hint: $0.korean) }
-            case .synonym:
-                answer = Choice(text: note.quiz!.synonyms.randomElement(using: &rng)!, hint: nil)
-                fromNotes = note.quiz!.synonymDistractors.map { Choice(text: $0, hint: nil) }
-            case .antonym:
-                answer = Choice(text: note.quiz!.antonyms.randomElement(using: &rng)!, hint: nil)
-                fromNotes = note.quiz!.antonymDistractors.map { Choice(text: $0, hint: nil) }
+            case .synonym, .antonym:
+                let m = note.quiz!
+                let same = kind == .synonym ? m.synonyms : m.antonyms
+                let opposite = kind == .synonym ? m.antonyms : m.synonyms
+                let extra = kind == .synonym ? m.synonymDistractors : m.antonymDistractors
+                answer = Choice(text: same.randomElement(using: &rng)!, hint: nil)
+                excluded = Set(same.map { $0.lowercased() } + [note.expression.lowercased()])
+                // 그 단어의 반대쪽 목록을 먼저 오답으로 쓴다 (헷갈리기 쉬워 학습에 좋다)
+                let others = allNotes.filter { $0.id != note.id }.flatMap { ($0.quiz?.synonyms ?? []) + ($0.quiz?.antonyms ?? []) }
+                fromNotes = (extra + opposite.shuffled(using: &rng).prefix(2) + others).map { Choice(text: $0, hint: nil) }
+                fallback = fallbackWords.map { Choice(text: $0, hint: nil) }
             }
             var choices = pickDistractors(preferred: fromNotes, fallback: fallback, excluding: answer.text,
-                                          count: 3, using: &rng) + [answer]
+                                          also: excluded, count: 3, using: &rng) + [answer]
             choices.shuffle(using: &rng)
             questions.append(QuizQuestion(id: questions.count, noteID: note.id, kind: kind, expression: note.expression,
                                           context: note.heardSentence, choices: choices.map(\.text),
@@ -123,11 +132,14 @@ public enum QuizBuilder {
 
     /// 정답과 겹치지 않는 서로 다른 보기. 다른 노트의 뜻을 먼저 쓰고, 모자랄 때만 기본 보기를 쓴다.
     static func pickDistractors<R: RandomNumberGenerator>(preferred: [Choice], fallback: [Choice], excluding answer: String,
-                                                          count: Int, using rng: inout R) -> [Choice] {
+                                                          also excluded: Set<String> = [], count: Int,
+                                                          using rng: inout R) -> [Choice] {
         let key = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        var seen: Set<String> = [key(answer)]
+        var seen: Set<String> = excluded.union([key(answer)])
         var picked: [Choice] = []
-        for choice in preferred.shuffled(using: &rng) + fallback.shuffled(using: &rng) where picked.count < count {
+        // preferred는 앞쪽(그 단어의 반대쪽 목록)을 우선하도록 앞 2개는 순서를 지키고 나머지만 섞는다
+        let ordered = Array(preferred.prefix(2)) + preferred.dropFirst(2).shuffled(using: &rng)
+        for choice in ordered + fallback.shuffled(using: &rng) where picked.count < count {
             let k = key(choice.text)
             guard !k.isEmpty, seen.insert(k).inserted else { continue }
             picked.append(choice)
@@ -157,6 +169,15 @@ public enum QuizBuilder {
         ("useful, easy or quick to do", "편리한"),
         ("not clearly stated or defined", "애매한"),
         ("telling the truth in a direct way", "솔직한")
+    ]
+}
+
+extension QuizBuilder {
+    /// 동의어·반의어 문제에서 오답이 모자랄 때 쓰는 기본 단어 (서로 뜻이 겹치지 않게 고름)
+    static let fallbackWords = [
+        "quickly", "ancient", "fragile", "generous", "noisy", "remote", "bitter", "curious", "humble", "rigid",
+        "vivid", "absent", "eager", "hollow", "loyal", "narrow", "polite", "rare", "steady", "tiny",
+        "borrow", "collapse", "decorate", "explore", "freeze", "gather", "hesitate", "invent", "measure", "pretend"
     ]
 }
 

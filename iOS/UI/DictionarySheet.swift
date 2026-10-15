@@ -13,7 +13,8 @@ struct LookupRequest: Identifiable, Equatable {
 }
 
 /// 사전 결과 카드 (PRD F3, F3-1)
-/// 표제어·품사·발음 · 뜻(한국어)·예문 · 출처 · Oxford에서 보기 · 노트에 저장
+/// - 첫 페이지: 표제어·품사·발음 · 뜻(한국어)·예문 · 출처 · Oxford에서 보기 · 노트에 저장
+/// - 왼쪽으로 밀면 두 번째 페이지: Thesaurus.com 동의어·반의어 (노트 저장 시 퀴즈 재료로 함께 저장)
 struct DictionarySheet: View {
     let request: LookupRequest
     let dictionary: DictionaryService
@@ -25,29 +26,49 @@ struct DictionarySheet: View {
     @State private var selectedSense = 0
     @State private var aiLoading = false
     @State private var aiError: String?
+    @State private var page = 0
+    @State private var thesaurus: ThesaurusResult?
+    @State private var thesaurusLoaded = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    heard
-                    if let result {
-                        if let entry = result.entry {
-                            entryView(entry, usedAI: result.usedAI)
+            TabView(selection: $page) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        heard
+                        if let result {
+                            if let entry = result.entry {
+                                entryView(entry, usedAI: result.usedAI)
+                            } else {
+                                notFound(result)
+                            }
                         } else {
-                            notFound(result)
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("‘\(request.selection)’ 찾는 중…").foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 20)
                         }
-                    } else {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("‘\(request.selection)’ 찾는 중…").foregroundStyle(.secondary)
-                        }
-                        .padding(.top, 20)
+                        Text("왼쪽으로 밀면 동의어·반의어(Thesaurus.com)가 나옵니다 →")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 6)
                     }
+                    .padding(16)
+                    .padding(.bottom, 24)
                 }
-                .padding(16)
+                .tag(0)
+
+                ScrollView {
+                    thesaurusPage
+                        .padding(16)
+                        .padding(.bottom, 24)
+                }
+                .tag(1)
             }
-            .navigationTitle(LookupText.normalize(request.selection))
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .navigationTitle(page == 0 ? LookupText.normalize(request.selection) : "동의어·반의어")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } }
@@ -57,6 +78,67 @@ struct DictionarySheet: View {
         .presentationDragIndicator(.visible)
         .task {
             result = await dictionary.lookup(request.selection, sentence: request.sentence)
+            // 사전 표제어(기본형)로 동의어·반의어를 찾는다 (went → go)
+            thesaurus = await dictionary.thesaurus(result?.entry?.headword ?? request.selection)
+            thesaurusLoaded = true
+        }
+    }
+
+    // MARK: - 동의어·반의어 페이지
+
+    @ViewBuilder
+    private var thesaurusPage: some View {
+        let word = result?.entry?.headword ?? LookupText.normalize(request.selection)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(word).font(.title2.bold())
+                Spacer()
+                Text("Thesaurus.com")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.green.opacity(0.15)))
+                    .foregroundStyle(Color.green)
+            }
+            if !thesaurusLoaded {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("동의어·반의어 찾는 중…").foregroundStyle(.secondary)
+                }
+            } else if let thesaurus {
+                wordGroup(title: "동의어 (Synonyms)", words: thesaurus.synonyms, color: .lcAccent)
+                wordGroup(title: "반의어 (Antonyms)", words: thesaurus.antonyms, color: .orange)
+                Text("노트에 저장하면 이 동의어·반의어가 퀴즈 문제로도 쓰입니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Thesaurus.com에서 동의어·반의어를 찾지 못했습니다.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Button { openURL(ThesaurusParser.searchURL(word)) } label: {
+                Label("Thesaurus.com에서 보기", systemImage: "safari")
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder
+    private func wordGroup(title: String, words: [String], color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            if words.isEmpty {
+                Text("없음").font(.callout).foregroundStyle(.secondary)
+            } else {
+                WordFlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(words, id: \.self) { word in
+                        Text(word)
+                            .font(.callout)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(color.opacity(0.12)))
+                            .foregroundStyle(color)
+                    }
+                }
+            }
         }
     }
 
@@ -155,11 +237,13 @@ struct DictionarySheet: View {
                 example: sense.examples.first,
                 heardSentence: request.sentence,
                 source: entry.source,
-                sessionID: request.sessionID
+                sessionID: request.sessionID,
+                // 동의어·반의어(Thesaurus.com)를 퀴즈 재료로 함께 저장한다 (퀴즈 중에는 네트워크 불필요)
+                quiz: thesaurus?.quizMaterial
             )
             notes.add(item)
-            // AI 키가 있으면 동의어·반의어 문제 재료를 미리 만들어 둔다 (퀴즈 중에는 네트워크 불필요)
-            if dictionary.hasClaudeKey {
+            if item.quiz == nil {
+                // 아직 못 가져왔으면 저장 뒤에 가져와 붙인다
                 Task { _ = await notes.generateQuizMaterial(for: [item.id], using: dictionary) }
             }
         } label: {
