@@ -358,7 +358,7 @@ final class SegmentPolicy {
 - 선택 UI `SelectableWords`: ‘범위 선택’을 켜면 단어 탭 = 한 단어 조회, 길게 누른 채 끌기 = 범위 조회(문장 탭 재생·길게 눌러 번역은 그동안 꺼짐). 끌기는 SwiftUI DragGesture가 ScrollView 스크롤을 막아(실측) `UILongPressGestureRecognizer`(`UIGestureRecognizerRepresentable`, 0.3초·허용 이동 8pt)로 처리한다. 범위 선택 여부와 관계없이 같은 단어 배치(`WordFlowLayout`)로 그려 줄바꿈을 유지한다.
 - 노트 `NoteStore`: `Documents/notes.json`. 같은 날 같은 표현·같은 뜻은 한 번만 저장한다.
 - Thesaurus.com(F3-8): `ListenCore/Thesaurus/ThesaurusParser` — `https://www.thesaurus.com/browse/<단어>`. 사이트 구조를 미리 확인하지 못해 ① 페이지 데이터(JSON)의 `"synonyms":[{"term":…}]`·`"antonyms":[…]` ② "Synonyms for/Antonyms for" 제목 아래 `/browse/` 링크 순으로 시도(제목에 둘 다 있으면 경계로만 사용, 관련어 등 다른 제목 영역 제외). 사전 시트 2번째 페이지, 노트 저장 시 `QuizMaterial`로 저장.
-- Watch 단어 조회(F3-2, F3-5)는 이후 단계에서 추가한다.
+- Watch 단어 조회(F3-2, F3-5, 2026-10-16): Watch에서 문장을 누르면 단어 버튼 목록(`WordLookupView`, 작은 화면에서 정확히 고르도록 2단계) → 단어를 누르면 `lookup.request {id, selection, sentence}` → iPhone `DictionaryService.lookup` → `lookup.result`(표제어·품사·뜻 2개(120자)·한국어·출처). ‘노트에 저장’ = `lookup.save {id}` → iPhone이 첫 번째 뜻 + Thesaurus 동의어·반의어로 노트 저장 후 `saved: true` 결과를 다시 보낸다. 응답이 20초 없으면 안내. 단어 배치 `WordFlowLayout`은 `Shared/`(iPhone·Watch 공용).
 
 ---
 

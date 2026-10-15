@@ -55,6 +55,8 @@ final class AppModel: ObservableObject {
     private var engineHeardUntil: Double = 0
     private var lastWatchSend: Double = 0
     private var watchSendScheduled = false
+    /// Watch에서 찾은 단어 (id → 사전 결과·들었던 문장), ‘저장’ 요청에 쓴다
+    private var watchLookups: [Int: (entry: DictionaryEntry, sentence: String)] = [:]
     /// 번역 요청을 보낸 뒤 결과를 기다리는 단위 (중복 요청 방지)
     private var translatingIDs: Set<Int> = []
 
@@ -379,6 +381,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: - Watch 단어 조회 (PRD F3-2, F3-5)
+
+    /// Watch가 고른 단어를 사전에서 찾아 품사·핵심 뜻 1~2개를 돌려준다
+    private func lookupForWatch(_ request: LookupRequestPayload) {
+        Task {
+            let result = await dictionary.lookup(request.selection, sentence: request.sentence)
+            let reply: LookupResultPayload
+            if let entry = result.entry {
+                watchLookups[request.id] = (entry, request.sentence)
+                if watchLookups.count > 20 { watchLookups.removeValue(forKey: watchLookups.keys.min()!) }
+                reply = .make(id: request.id, entry: entry)
+            } else {
+                reply = LookupResultPayload(id: request.id, headword: result.query, partOfSpeech: nil, senses: [],
+                                            source: nil, error: "사전에서 찾지 못했습니다.")
+            }
+            connectivity.send(.lookupResult(reply))
+        }
+    }
+
+    /// Watch에서 ‘저장’을 누르면 첫 번째 뜻을 노트에 저장한다 (동의어·반의어도 함께)
+    private func saveWatchLookup(_ id: Int) {
+        guard let found = watchLookups[id], let sense = found.entry.senses.first else { return }
+        Task {
+            let material = await dictionary.thesaurus(found.entry.headword)?.quizMaterial
+            notes.add(NoteItem(expression: found.entry.headword, partOfSpeech: found.entry.partOfSpeech,
+                               definition: sense.definition, korean: sense.korean, example: sense.examples.first,
+                               heardSentence: found.sentence, source: found.entry.source, sessionID: sessionID,
+                               quiz: material))
+            connectivity.send(.lookupResult(.make(id: id, entry: found.entry, saved: true)))
+        }
+    }
+
     var hasUntranslatedUnits: Bool {
         units.contains { translations[$0.index] == nil }
     }
@@ -436,6 +470,10 @@ final class AppModel: ObservableObject {
             translate(ids: payload.ids)
         case .translateMode(let payload):
             setAutoTranslate(payload.on)
+        case .lookupRequest(let payload):
+            lookupForWatch(payload)
+        case .lookupSave(let payload):
+            saveWatchLookup(payload.id)
         default:
             break
         }

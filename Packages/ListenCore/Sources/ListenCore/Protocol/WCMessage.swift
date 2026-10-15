@@ -14,6 +14,12 @@ public enum WCMessage: Equatable, Sendable {
     case translateRequest(TranslateRequestPayload)
     /// Watch → iPhone: 연속 번역 켜기/끄기. 켜져 있는 동안 새로 확정되는 문장을 모두 자동 번역한다.
     case translateMode(TranslateModePayload)
+    /// Watch → iPhone: 단어 뜻 찾기 (PRD F3-2)
+    case lookupRequest(LookupRequestPayload)
+    /// iPhone → Watch: 뜻 찾기 결과 (또는 노트 저장 완료)
+    case lookupResult(LookupResultPayload)
+    /// Watch → iPhone: 방금 찾은 단어를 노트에 저장
+    case lookupSave(LookupSavePayload)
 
     public static let version = 1
 
@@ -28,6 +34,9 @@ public enum WCMessage: Equatable, Sendable {
         case .pong: return "pong"
         case .translateRequest: return "translate.request"
         case .translateMode: return "translate.mode"
+        case .lookupRequest: return "lookup.request"
+        case .lookupResult: return "lookup.result"
+        case .lookupSave: return "lookup.save"
         }
     }
 
@@ -43,6 +52,9 @@ public enum WCMessage: Equatable, Sendable {
         case .ping(let p), .pong(let p): payload = try? encoder.encode(p)
         case .translateRequest(let p): payload = try? encoder.encode(p)
         case .translateMode(let p): payload = try? encoder.encode(p)
+        case .lookupRequest(let p): payload = try? encoder.encode(p)
+        case .lookupResult(let p): payload = try? encoder.encode(p)
+        case .lookupSave(let p): payload = try? encoder.encode(p)
         }
         var dict: [String: Any] = ["v": Self.version, "type": type]
         if let payload { dict["payload"] = payload }
@@ -84,6 +96,15 @@ public enum WCMessage: Equatable, Sendable {
         case "translate.mode":
             guard let p = decode(TranslateModePayload.self) else { return nil }
             self = .translateMode(p)
+        case "lookup.request":
+            guard let p = decode(LookupRequestPayload.self) else { return nil }
+            self = .lookupRequest(p)
+        case "lookup.result":
+            guard let p = decode(LookupResultPayload.self) else { return nil }
+            self = .lookupResult(p)
+        case "lookup.save":
+            guard let p = decode(LookupSavePayload.self) else { return nil }
+            self = .lookupSave(p)
         default:
             return nil
         }
@@ -182,4 +203,65 @@ public struct TranslateRequestPayload: Codable, Equatable, Sendable {
 public struct TranslateModePayload: Codable, Equatable, Sendable {
     public var on: Bool
     public init(on: Bool) { self.on = on }
+}
+
+public struct LookupRequestPayload: Codable, Equatable, Sendable {
+    public var id: Int
+    /// 고른 단어
+    public var selection: String
+    /// 그 단어가 들어 있던 문장 (노트의 ‘들었던 문장’)
+    public var sentence: String
+    public init(id: Int, selection: String, sentence: String) {
+        self.id = id
+        self.selection = selection
+        self.sentence = sentence
+    }
+}
+
+/// Watch 결과 카드: 품사 + 핵심 뜻 1~2개 (PRD F3-5)
+public struct LookupResultPayload: Codable, Equatable, Sendable {
+    public struct Sense: Codable, Equatable, Sendable {
+        public var definition: String
+        public var korean: String?
+        public init(definition: String, korean: String?) {
+            self.definition = definition
+            self.korean = korean
+        }
+    }
+    public var id: Int
+    public var headword: String
+    public var partOfSpeech: String?
+    public var senses: [Sense]
+    /// "Oxford Learner's" 또는 "AI 풀이"
+    public var source: String?
+    /// 찾지 못했거나 오류가 난 경우 안내
+    public var error: String?
+    /// 노트에 저장됨
+    public var saved: Bool
+
+    public init(id: Int, headword: String, partOfSpeech: String?, senses: [Sense], source: String?,
+                error: String? = nil, saved: Bool = false) {
+        self.id = id
+        self.headword = headword
+        self.partOfSpeech = partOfSpeech
+        self.senses = senses
+        self.source = source
+        self.error = error
+        self.saved = saved
+    }
+
+    /// 사전 결과 → Watch 카드 (앞쪽 뜻 2개, 각 120자 이내)
+    public static func make(id: Int, entry: DictionaryEntry, saved: Bool = false) -> LookupResultPayload {
+        let senses = entry.senses.prefix(2).map {
+            Sense(definition: $0.definition.count > 120 ? String($0.definition.prefix(119)) + "…" : $0.definition,
+                  korean: $0.korean)
+        }
+        return LookupResultPayload(id: id, headword: entry.headword, partOfSpeech: entry.partOfSpeech,
+                                   senses: Array(senses), source: entry.source.label, saved: saved)
+    }
+}
+
+public struct LookupSavePayload: Codable, Equatable, Sendable {
+    public var id: Int
+    public init(id: Int) { self.id = id }
 }

@@ -34,6 +34,11 @@ final class WCMessageTests: XCTestCase {
             .pong(PingPayload(t: 2)),
             .translateRequest(TranslateRequestPayload(ids: [3, 4])),
             .translateMode(TranslateModePayload(on: true)),
+            .lookupRequest(LookupRequestPayload(id: 1, selection: "chunk", sentence: "a big chunk of it")),
+            .lookupResult(LookupResultPayload(id: 1, headword: "chunk", partOfSpeech: "noun",
+                                              senses: [.init(definition: "a thick solid piece", korean: "덩어리")],
+                                              source: "Oxford Learner's", saved: true)),
+            .lookupSave(LookupSavePayload(id: 1)),
             .transcript(TranscriptPayload(units: [.init(id: 4, text: "Sure.", reason: "pause", continues: false, translation: "물론이죠.")],
                                           interim: "", echoCaptureTime: nil))
         ]
@@ -116,5 +121,22 @@ final class MetricsTests: XCTestCase {
     func testPresetSummary() {
         XCTAssertEqual(SegmentPolicyConfig.balanced.summary, "쉼 2초 · 9초 · 26단어")
         XCTAssertEqual(SegmentPolicyConfig.preset(.custom, custom: .fast), .fast)
+    }
+}
+
+final class LookupPayloadTests: XCTestCase {
+    func testWatchCardKeepsTwoShortSenses() {
+        let long = String(repeating: "a", count: 200)
+        let entry = DictionaryEntry(headword: "go", partOfSpeech: "verb",
+                                    senses: [DictionarySense(id: 0, definition: long, examples: ["x"], korean: "가다"),
+                                             DictionarySense(id: 1, definition: "to leave", examples: []),
+                                             DictionarySense(id: 2, definition: "third", examples: [])],
+                                    source: .oxford)
+        let card = LookupResultPayload.make(id: 7, entry: entry)
+        XCTAssertEqual(card.senses.count, 2)
+        XCTAssertEqual(card.senses[0].definition.count, 120)
+        XCTAssertEqual(card.senses[0].korean, "가다")
+        XCTAssertEqual(card.source, "Oxford Learner's")
+        XCTAssertFalse(card.saved)
     }
 }

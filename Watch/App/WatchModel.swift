@@ -29,8 +29,12 @@ final class WatchModel: ObservableObject {
     /// 연속 번역 (번역 버튼으로 켜고 끔): 켜져 있는 동안 모든 문장 아래에 한국어 번역을 보여 준다.
     /// 끌 때까지 유지되며, 앱을 다시 실행해도 기억한다.
     @Published private(set) var showTranslation = false
+    /// 단어 뜻 찾기 (PRD F3-2): 지금 보고 있는 단어와 iPhone이 보내 준 결과
+    @Published private(set) var lookup: WatchLookup?
 
     private var pingTimer: Timer?
+    private var nextLookupID = 0
+    private var lookupTimeout: Timer?
 
     private enum Key {
         static let shouldRecord = "watch.shouldRecord"
@@ -205,6 +209,39 @@ final class WatchModel: ObservableObject {
         sendTranslateMode()
     }
 
+    // MARK: - 단어 뜻 찾기 (PRD F3-2, F3-5)
+
+    /// iPhone에 단어 뜻을 물어본다 (사전 조회는 iPhone이 한다)
+    func lookUp(_ word: String, in sentence: String) {
+        nextLookupID += 1
+        lookup = WatchLookup(id: nextLookupID, word: word)
+        guard connectivity.isReachable else {
+            lookup?.error = "iPhone과 연결되어 있지 않아 찾을 수 없습니다."
+            return
+        }
+        connectivity.send(.lookupRequest(LookupRequestPayload(id: nextLookupID, selection: word, sentence: sentence)))
+        let id = nextLookupID
+        lookupTimeout?.invalidate()
+        lookupTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.lookup?.id == id, self.lookup?.result == nil else { return }
+                self.lookup?.error = "iPhone에서 응답이 없습니다. 잠시 뒤 다시 시도해 주세요."
+            }
+        }
+    }
+
+    /// 찾은 단어를 노트에 저장 (iPhone 노트에 첫 번째 뜻으로 저장)
+    func saveLookup() {
+        guard let lookup, lookup.result != nil, !lookup.saving else { return }
+        self.lookup?.saving = true
+        connectivity.send(.lookupSave(LookupSavePayload(id: lookup.id)))
+    }
+
+    func closeLookup() {
+        lookupTimeout?.invalidate()
+        lookup = nil
+    }
+
     private func sendTranslateMode() {
         connectivity.send(.translateMode(TranslateModePayload(on: showTranslation)))
     }
@@ -234,6 +271,12 @@ final class WatchModel: ObservableObject {
             if let echo = payload.echoCaptureTime {
                 endToEnd.add((ProcessInfo.processInfo.systemUptime - echo) * 1000)
             }
+        case .lookupResult(let result):
+            guard lookup?.id == result.id else { break }
+            lookupTimeout?.invalidate()
+            lookup?.result = result
+            lookup?.saving = false
+            if let error = result.error { lookup?.error = error }
         case .sessionState(let state):
             engine = state.engine
             if let text = state.notice, text != notice { notice = text }
@@ -245,4 +288,13 @@ final class WatchModel: ObservableObject {
             break
         }
     }
+}
+
+/// Watch 단어 뜻 찾기 상태
+struct WatchLookup: Equatable {
+    let id: Int
+    let word: String
+    var result: LookupResultPayload?
+    var error: String?
+    var saving = false
 }

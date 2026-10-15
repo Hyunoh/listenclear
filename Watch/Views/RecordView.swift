@@ -4,12 +4,18 @@ import ListenCore
 /// Watch 화면: 받아쓴 영어(written English)를 최대한 많이 보여 준다.
 /// - 상단 행(시계와 같은 줄): 왼쪽 = 연속 번역 켜기/끄기(켜지면 하늘색), 오른쪽 = 인식 엔진 전환 버튼
 /// - 하단: 녹음 시간 + 작은 녹음/정지 버튼
+/// - 문장을 누르면 단어를 골라 뜻(품사·뜻 1~2개)을 보고 노트에 저장할 수 있다
 struct RecordView: View {
     @EnvironmentObject private var model: WatchModel
+    /// 단어 뜻 찾기를 열 문장 (문장을 누르면 열린다)
+    @State private var lookupSentence: SentenceToLookUp?
 
     var body: some View {
         NavigationStack {
             transcript
+                .sheet(item: $lookupSentence) { item in
+                    WordLookupView(sentence: item.text).environmentObject(model)
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { translateButton }
                     ToolbarItem(placement: .topBarTrailing) { engineButton }
@@ -89,6 +95,9 @@ struct RecordView: View {
                         Text(unit.text + (unit.continues ? " …" : ""))
                             .font(.system(size: 16))
                             .fixedSize(horizontal: false, vertical: true)
+                            .contentShape(Rectangle())
+                            // 문장을 누르면 단어를 골라 뜻을 볼 수 있다 (PRD F3-2)
+                            .onTapGesture { lookupSentence = SentenceToLookUp(text: unit.text) }
                         if model.showTranslation {
                             // 원문 바로 아래 줄에 한국어 번역 (도착 전에는 "번역 중…")
                             Text(unit.translation ?? "번역 중…")
@@ -113,4 +122,9 @@ struct RecordView: View {
             .onChange(of: model.units) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
+}
+
+struct SentenceToLookUp: Identifiable {
+    let id = UUID()
+    let text: String
 }
