@@ -22,6 +22,14 @@ struct SettingsView: View {
                         Text(EngineKind.deepgram.label).tag(EngineKind.deepgram)
                     }
                     Toggle("클라우드 실패 시 온디바이스로 전환", isOn: $settings.autoFallback)
+                    Toggle(isOn: Binding(get: { model.standby }, set: { model.setStandby($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Watch 대기 모드")
+                            Text("켜 두면 iPhone이 잠겨 있어도 Watch에서 녹음을 시작할 수 있습니다.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
                 Section {

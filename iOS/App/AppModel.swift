@@ -285,7 +285,7 @@ final class AppModel: ObservableObject {
 
     private func sendTranscript() {
         lastWatchSend = ProcessInfo.processInfo.systemUptime
-        let recent = units.suffix(4).map {
+        let recent = units.suffix(8).map {
             TranscriptPayload.Unit(id: $0.index, text: $0.text, reason: $0.reason.rawValue, continues: $0.continues)
         }
         connectivity.send(.transcript(TranscriptPayload(units: recent, interim: openText, echoCaptureTime: lastEcho)))

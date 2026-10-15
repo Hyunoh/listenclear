@@ -71,6 +71,8 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(LC_BUNDLE_ID)
         UIBackgroundModes: [audio]
+        # 녹음 중 앱을 화면 맨 앞에 유지하는 확장 실행 세션 유형 (Watch/App/ScreenKeeper.swift)
+        WKBackgroundModes: [mindfulness]
         NSMicrophoneUsageDescription: 들린 영어를 받아 적기 위해 Watch 마이크를 사용합니다.
     settings:
       base:

@@ -6,6 +6,7 @@ import ListenCore
 final class WatchModel: ObservableObject {
     private let connectivity = WatchSessionManager()
     private let mic = WatchMicCapture()
+    private let screenKeeper = ScreenKeeper()
 
     @Published private(set) var isRecording = false
     @Published private(set) var engine: EngineKind = .deepgram
@@ -36,7 +37,19 @@ final class WatchModel: ObservableObject {
                 Task { @MainActor in self?.sendFailures += 1 }
             }
         }
+        screenKeeper.onNotice = { [weak self] text in
+            DispatchQueue.main.async { self?.notice = text }
+        }
         connectivity.activate()
+    }
+
+    /// Watch 쪽 녹음 상태만 정리한다 (iPhone에 알리지 않음)
+    private func endLocalRecording() {
+        mic.stop()
+        screenKeeper.end()
+        isRecording = false
+        startedAt = nil
+        pingTimer?.invalidate()
     }
 
     func toggleRecording() {
@@ -63,23 +76,18 @@ final class WatchModel: ObservableObject {
         sendFailures = 0
         isRecording = true
         startedAt = Date()
+        screenKeeper.begin()
         connectivity.sendConfirmed(.sessionStart(SessionStartPayload(inputSource: .watch))) { [weak self] error in
             guard let self, let error else { return }
             // iPhone이 시작 명령을 받지 못했으면 녹음을 멈추고 원인을 보여 준다
-            self.mic.stop()
-            self.isRecording = false
-            self.startedAt = nil
-            self.pingTimer?.invalidate()
+            self.endLocalRecording()
             self.notice = error
         }
         startPing()
     }
 
     func stop() {
-        mic.stop()
-        isRecording = false
-        startedAt = nil
-        pingTimer?.invalidate()
+        endLocalRecording()
         connectivity.send(.sessionStop)
     }
 
@@ -111,10 +119,7 @@ final class WatchModel: ObservableObject {
             if let text = state.notice { notice = text }
             // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다
             if !state.isRecording, isRecording, mic.isRunning {
-                mic.stop()
-                isRecording = false
-                startedAt = nil
-                pingTimer?.invalidate()
+                endLocalRecording()
             }
         case .pong(let ping):
             roundTripMs = (ProcessInfo.processInfo.systemUptime - ping.t) * 1000

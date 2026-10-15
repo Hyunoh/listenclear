@@ -1,13 +1,16 @@
 import SwiftUI
 import ListenCore
 
-/// Phase 0 실시간 화면: 확정 단위(진한 글씨) + 인식 중 텍스트(흐린 글씨), 확정 이유 배지, 진단 정보
+/// 실시간 화면 (화면 설계 P1): 만료 배너 · 제목·엔진 칩·녹음 버튼 · 상태 줄 · 받아쓴 글 · 범위 선택/전체 번역
 struct LiveTranscriptView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
 
     var body: some View {
         VStack(spacing: 0) {
+            ExpiryBanner()
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
             header
             if let notice = model.notice {
                 NoticeBanner(text: notice) { model.notice = nil }
@@ -18,6 +21,7 @@ struct LiveTranscriptView: View {
             if settings.showDiagnostics {
                 DiagnosticsPanel()
             }
+            actionBar
         }
         .background(Color(.systemGroupedBackground))
     }
@@ -30,11 +34,13 @@ struct LiveTranscriptView: View {
                 Button {
                     model.cycleEngine()
                 } label: {
-                    Text("\((model.activeEngine ?? settings.engine).shortLabel) ⇄")
+                    Text("\((model.activeEngine ?? settings.engine).label) ⇄")
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.lcAccent)
                         .padding(.horizontal, 12)
                         .frame(height: 34)
-                        .background(Capsule().strokeBorder(Color(.separator)))
+                        .background(Capsule().fill(Color(.systemBackground)))
+                        .overlay(Capsule().strokeBorder(Color(.separator)))
                 }
                 .accessibilityLabel("인식 엔진 전환")
                 Button {
@@ -54,13 +60,32 @@ struct LiveTranscriptView: View {
                 .accessibilityLabel(model.isRecording ? "녹음 정지" : "녹음 시작")
             }
             Text(statusLine).font(.footnote).foregroundStyle(.secondary)
-            Toggle("Watch 대기 모드 (잠금 상태에서도 Watch로 시작)", isOn: Binding(
-                get: { model.standby },
-                set: { model.setStandby($0) }
-            ))
-            .font(.footnote)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    /// 하단 버튼 (화면 설계 P1). 사전 조회·번역 기능이 붙기 전까지는 안내만 한다.
+    private var actionBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.notice = "‘범위 선택’으로 단어·숙어를 골라 Oxford 사전을 조회하는 기능은 Phase 3에서 제공됩니다."
+            } label: {
+                Text("범위 선택").frame(maxWidth: .infinity)
+            }
+            Button {
+                model.notice = "원문을 요약·생략 없이 한국어로 옮기는 ‘전체 번역’은 Phase 4에서 제공됩니다."
+            } label: {
+                Text("전체 번역").frame(maxWidth: .infinity)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(.systemGroupedBackground))
     }
 
     private var statusLine: String {
