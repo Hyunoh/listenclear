@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ListenCore
 
 /// 세션 상세 (화면 설계 P3): 문장을 누르면 그 구간만 다시 듣는다 (PRD F6).
@@ -12,6 +13,9 @@ struct SessionDetailView: View {
     let session: SessionFile
 
     @State private var rows: [SegmentLogCSV.Row] = []
+    @State private var translations: [Int: String] = [:]
+    @State private var translatingIDs: Set<Int> = []
+    @State private var translationError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +23,18 @@ struct SessionDetailView: View {
                 List {
                     Section {
                         summary
+                        if !rows.isEmpty {
+                            Button(action: translateButtonTapped) {
+                                HStack(spacing: 6) {
+                                    if !translatingIDs.isEmpty { ProgressView().controlSize(.small) }
+                                    Label(translateButtonTitle, systemImage: "character.book.closed.ko")
+                                }
+                            }
+                            .disabled(!translatingIDs.isEmpty)
+                        }
+                        if let translationError {
+                            Text(translationError).font(.footnote).foregroundStyle(.red)
+                        }
                     }
                     if let error = player.errorText {
                         Section { Text(error).font(.footnote).foregroundStyle(.red) }
@@ -41,10 +57,25 @@ struct SessionDetailView: View {
                                 row: row,
                                 showReason: settings.showCommitReason,
                                 isCurrent: active,
-                                isPlaying: active && player.isPlaying
+                                isPlaying: active && player.isPlaying,
+                                translation: settings.showTranslation ? translations[row.index] : nil
                             )
                             .contentShape(Rectangle())
                             .onTapGesture { tap(position) }
+                            .contextMenu {
+                                Button {
+                                    settings.showTranslation = true
+                                    translate([row])
+                                } label: {
+                                    Label("이 문장 번역", systemImage: "character.book.closed.ko")
+                                }
+                                .disabled(translations[row.index] != nil)
+                                Button {
+                                    UIPasteboard.general.string = row.text
+                                } label: {
+                                    Label("원문 복사", systemImage: "doc.on.doc")
+                                }
+                            }
                             .id(position)
                             .listRowBackground(active ? Color.lcAccent.opacity(0.10) : Color(.secondarySystemGroupedBackground))
                         }
@@ -99,9 +130,50 @@ struct SessionDetailView: View {
         guard let csv = session.csvURL,
               let content = try? String(contentsOf: csv, encoding: .utf8) else { return }
         rows = SegmentLogCSV.parse(content)
+        translations = SessionArchive.loadTranslations(id: session.id)
         player.setSource(url: session.audioURL, items: rows.map {
             PlaybackRange.Item(index: $0.index, start: $0.start, end: $0.end, endsSentence: $0.endsSentence)
         })
+    }
+
+    // MARK: - 번역 (PRD F6)
+
+    private var hasUntranslated: Bool { rows.contains { translations[$0.index] == nil } }
+
+    private var translateButtonTitle: String {
+        if !translatingIDs.isEmpty { return "번역 중…" }
+        if hasUntranslated { return translations.isEmpty ? "전체 번역" : "남은 문장 번역" }
+        return settings.showTranslation ? "번역 숨기기" : "번역 보기"
+    }
+
+    private func translateButtonTapped() {
+        if hasUntranslated {
+            settings.showTranslation = true
+            translate(rows)
+        } else {
+            settings.showTranslation.toggle()
+        }
+    }
+
+    private func translate(_ targets: [SegmentLogCSV.Row]) {
+        let pending = targets.filter { translations[$0.index] == nil && !translatingIDs.contains($0.index) }
+        guard !pending.isEmpty else { return }
+        let ids = pending.map(\.index)
+        translatingIDs.formUnion(ids)
+        translationError = nil
+        Task { @MainActor in
+            do {
+                let results = try await model.translator.translate(pending.map(\.text))
+                // 실시간 화면 등에서 그사이 저장한 번역과 합친다
+                var merged = SessionArchive.loadTranslations(id: session.id).merging(translations) { _, mine in mine }
+                for (id, text) in zip(ids, results) { merged[id] = text }
+                translations = merged
+                SessionArchive.saveTranslations(merged, id: session.id)
+            } catch {
+                translationError = error.localizedDescription
+            }
+            translatingIDs.subtract(ids)
+        }
     }
 
     private func tap(_ position: Int) {
@@ -116,6 +188,7 @@ private struct SegmentCard: View {
     let showReason: Bool
     let isCurrent: Bool
     let isPlaying: Bool
+    var translation: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -141,6 +214,12 @@ private struct SegmentCard: View {
             (Text(row.text) + Text(row.continues ? " …" : "").foregroundColor(.orange))
                 .font(.system(.title3, design: .serif))
                 .foregroundStyle(isCurrent ? Color.lcAccent : Color.primary)
+            if let translation {
+                Text(translation)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)

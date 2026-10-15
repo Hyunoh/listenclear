@@ -4,8 +4,6 @@ import ListenCore
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
-    @State private var deepgramKey = ""
-    @State private var keyStatus = KeychainStore.masked(.deepgram)
 
     var body: some View {
         NavigationStack {
@@ -59,31 +57,27 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    if let keyStatus {
-                        LabeledContent("Deepgram", value: keyStatus)
-                    }
-                    SecureField("Deepgram API 키 입력", text: $deepgramKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    HStack {
-                        Button("저장") {
-                            KeychainStore.set(deepgramKey, for: .deepgram)
-                            deepgramKey = ""
-                            keyStatus = KeychainStore.masked(.deepgram)
+                    Picker("번역 엔진", selection: $settings.translationEngine) {
+                        ForEach(TranslationEngine.allCases) { engine in
+                            Text(engine.isAvailable ? engine.label : "\(engine.label) (준비 중)")
+                                .tag(engine)
+                                .selectionDisabled(!engine.isAvailable)
                         }
-                        .disabled(deepgramKey.isEmpty)
-                        Spacer()
-                        Button("삭제", role: .destructive) {
-                            KeychainStore.set(nil, for: .deepgram)
-                            keyStatus = nil
-                        }
-                        .disabled(keyStatus == nil)
                     }
-                    .buttonStyle(.borderless)
+                    Toggle("번역을 원문 아래에 표시", isOn: $settings.showTranslation)
+                    APIKeyEditor(key: .deepl, placeholder: "DeepL API 키 입력 (끝이 :fx이면 무료 키)")
                 } header: {
-                    Text("API 키 (이 기기 Keychain에 암호화 저장)")
+                    Text("번역")
                 } footer: {
-                    Text("DeepL·Anthropic·OpenAI 키는 번역·AI 풀이 기능과 함께 Phase 1 이후에 추가됩니다.")
+                    Text("번역은 ‘전체 번역’ 또는 Watch의 ‘번역’ 버튼을 눌렀을 때만 실행됩니다. 문장마다 1:1로 옮기며, 결과 개수가 원문과 다르면 표시하지 않습니다. 문장을 길게 누르면 그 문장만 번역할 수 있습니다.")
+                }
+
+                Section {
+                    APIKeyEditor(key: .deepgram, placeholder: "Deepgram API 키 입력")
+                } header: {
+                    Text("음성 인식 API 키")
+                } footer: {
+                    Text("API 키는 이 기기의 Keychain에 암호화되어 저장됩니다. Anthropic·OpenAI 키는 해당 기능과 함께 추가됩니다.")
                 }
 
                 Section("개발자") {
@@ -95,12 +89,45 @@ struct SettingsView: View {
                 }
 
                 Section("정보") {
-                    LabeledContent("단계", value: "Phase 0 · 기술 검증")
+                    LabeledContent("단계", value: "Phase 1·4 진행 중")
                     LabeledContent("Watch 연결", value: model.watchReachable ? "연결됨" : "연결 안 됨")
                     Text(model.watchStatus).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("설정")
         }
+    }
+}
+
+/// API 키 입력·저장·삭제 (Keychain)
+private struct APIKeyEditor: View {
+    let key: KeychainStore.Key
+    let placeholder: String
+    @State private var input = ""
+    @State private var status: String?
+
+    var body: some View {
+        Group {
+            LabeledContent(key.label, value: status ?? "등록 안 됨")
+            SecureField(placeholder, text: $input)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            HStack {
+                Button("저장") {
+                    KeychainStore.set(input, for: key)
+                    input = ""
+                    status = KeychainStore.masked(key)
+                }
+                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer()
+                Button("삭제", role: .destructive) {
+                    KeychainStore.set(nil, for: key)
+                    status = nil
+                }
+                .disabled(status == nil)
+            }
+            .buttonStyle(.borderless)
+        }
+        .onAppear { status = KeychainStore.masked(key) }
     }
 }

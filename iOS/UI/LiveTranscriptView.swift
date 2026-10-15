@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ListenCore
 
 /// 실시간 화면 (화면 설계 P1): 만료 배너 · 제목·엔진 칩·녹음 버튼 · 상태 줄 · 받아쓴 글 · 범위 선택/전체 번역
@@ -73,7 +74,7 @@ struct LiveTranscriptView: View {
         .padding(.bottom, 8)
     }
 
-    /// 하단 버튼 (화면 설계 P1). 사전 조회·번역 기능이 붙기 전까지는 안내만 한다.
+    /// 하단 버튼 (화면 설계 P1). 사전 조회(Phase 3)가 붙기 전까지 ‘범위 선택’은 안내만 한다.
     private var actionBar: some View {
         HStack(spacing: 8) {
             Button {
@@ -81,11 +82,14 @@ struct LiveTranscriptView: View {
             } label: {
                 Text("범위 선택").frame(maxWidth: .infinity)
             }
-            Button {
-                model.notice = "원문을 요약·생략 없이 한국어로 옮기는 ‘전체 번역’은 Phase 4에서 제공됩니다."
-            } label: {
-                Text("전체 번역").frame(maxWidth: .infinity)
+            Button(action: translateButtonTapped) {
+                HStack(spacing: 6) {
+                    if model.isTranslating { ProgressView().controlSize(.small) }
+                    Text(translateButtonTitle)
+                }
+                .frame(maxWidth: .infinity)
             }
+            .disabled(model.units.isEmpty || model.isTranslating)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -93,6 +97,24 @@ struct LiveTranscriptView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color(.systemGroupedBackground))
+    }
+
+    // MARK: - 번역 (PRD F6)
+
+    /// 번역 안 된 문장이 있으면 ‘전체 번역’, 모두 번역됐으면 보이기/숨기기 전환
+    private var translateButtonTitle: String {
+        if model.isTranslating { return "번역 중…" }
+        if model.hasUntranslatedUnits { return "전체 번역" }
+        return settings.showTranslation ? "번역 숨기기" : "번역 보기"
+    }
+
+    private func translateButtonTapped() {
+        if model.hasUntranslatedUnits {
+            settings.showTranslation = true
+            model.translate()
+        } else {
+            settings.showTranslation.toggle()
+        }
     }
 
     private var statusLine: String {
@@ -116,9 +138,24 @@ struct LiveTranscriptView: View {
                             .padding(.top, 60)
                     }
                     ForEach(Array(model.units.enumerated()), id: \.element.id) { position, unit in
-                        UnitRow(unit: unit, showReason: settings.showCommitReason, playState: playState(position))
+                        UnitRow(unit: unit, showReason: settings.showCommitReason, playState: playState(position),
+                                translation: settings.showTranslation ? model.translations[unit.index] : nil)
                             .contentShape(Rectangle())
                             .onTapGesture { tap(position) }
+                            .contextMenu {
+                                Button {
+                                    settings.showTranslation = true
+                                    model.translate(ids: [unit.index])
+                                } label: {
+                                    Label("이 문장 번역", systemImage: "character.book.closed.ko")
+                                }
+                                .disabled(model.translations[unit.index] != nil)
+                                Button {
+                                    UIPasteboard.general.string = unit.text
+                                } label: {
+                                    Label("원문 복사", systemImage: "doc.on.doc")
+                                }
+                            }
                     }
                     if canReplay {
                         Text("문장을 누르면 그 구간을 한 번 다시 듣습니다. 같은 범위를 되풀이하려면 아래 ‘반복’을 켜 주세요.")
@@ -178,6 +215,8 @@ private struct UnitRow: View {
     let unit: CommittedUnit
     let showReason: Bool
     var playState: PlayState = .none
+    /// 표시할 한국어 번역 (없으면 표시하지 않음)
+    var translation: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -190,6 +229,12 @@ private struct UnitRow: View {
                 (Text(unit.text) + Text(unit.continues ? " …" : "").foregroundColor(.orange))
                     .font(.system(.title3, design: .serif))
                     .foregroundStyle(playState == .none ? Color.primary : Color.lcAccent)
+            }
+            if let translation {
+                Text(translation)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if showReason {
                 Text("확정 이유: \(unit.reason.label) · \(unit.words.count)단어 · \(String(format: "%.1f", unit.duration))초")

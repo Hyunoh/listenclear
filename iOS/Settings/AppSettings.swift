@@ -17,6 +17,10 @@ final class AppSettings: ObservableObject {
     @Published var showDiagnostics: Bool { didSet { defaults.set(showDiagnostics, forKey: "showDiagnostics") } }
     /// 무음 판정 임계값 (dBFS)
     @Published var silenceThresholdDB: Double { didSet { defaults.set(silenceThresholdDB, forKey: "silenceThresholdDB") } }
+    /// 번역 엔진 (현재 DeepL만 사용 가능)
+    @Published var translationEngine: TranslationEngine { didSet { defaults.set(translationEngine.rawValue, forKey: "translationEngine") } }
+    /// 번역을 원문 아래에 표시
+    @Published var showTranslation: Bool { didSet { defaults.set(showTranslation, forKey: "showTranslation") } }
     /// 클라우드 엔진 실패 시 온디바이스로 자동 전환
     @Published var autoFallback: Bool { didSet { defaults.set(autoFallback, forKey: "autoFallback") } }
 
@@ -31,7 +35,9 @@ final class AppSettings: ObservableObject {
             "showCommitReason": true,
             "showDiagnostics": true,
             "silenceThresholdDB": -45.0,
-            "autoFallback": true
+            "autoFallback": true,
+            "translationEngine": TranslationEngine.deepl.rawValue,
+            "showTranslation": true
         ])
         inputSource = InputSource(rawValue: defaults.string(forKey: "inputSource") ?? "") ?? .watch
         engine = EngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .deepgram
@@ -43,6 +49,8 @@ final class AppSettings: ObservableObject {
         showDiagnostics = defaults.bool(forKey: "showDiagnostics")
         silenceThresholdDB = defaults.double(forKey: "silenceThresholdDB")
         autoFallback = defaults.bool(forKey: "autoFallback")
+        translationEngine = TranslationEngine(rawValue: defaults.string(forKey: "translationEngine") ?? "") ?? .deepl
+        showTranslation = defaults.bool(forKey: "showTranslation")
     }
 
     var segmentConfig: SegmentPolicyConfig {

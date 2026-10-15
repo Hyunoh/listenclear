@@ -4,7 +4,7 @@
 # 한 번의 실행으로 다음을 자동으로 진행합니다.
 #   1. 개발 도구 확인 (Xcode, XcodeGen 자동 내려받기 — Homebrew 불필요)
 #   2. 서명 설정 (팀 ID 자동 탐지, 번들 ID 생성) → Config/Local.xcconfig
-#   3. Deepgram API 키 설정 (Mac 키체인에 보관, 앱에 전달) → Config/Secrets.xcconfig
+#   3. Deepgram·DeepL API 키 설정 (Mac 키체인에 보관, 앱에 전달) → Config/Secrets.xcconfig
 #   4. Xcode 프로젝트 생성, 공용 로직 단위 테스트
 #   5. 연결된 iPhone·Apple Watch 탐지 → 빌드 → 설치 → iPhone 앱 실행
 #
@@ -12,6 +12,7 @@
 #   ./tools/setup-mac.sh               # 전체 진행
 #   ./tools/setup-mac.sh --skip-tests  # 단위 테스트 생략
 #   ./tools/setup-mac.sh --reset-key   # Deepgram API 키 다시 입력
+#   ./tools/setup-mac.sh --reset-deepl # DeepL(번역) API 키 다시 입력
 #   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
 #   ./tools/setup-mac.sh --watch-only  # Apple Watch 앱만 다시 빌드·설치
 #
@@ -27,11 +28,12 @@ LOG="$BUILD_DIR/setup.log"
 mkdir -p "$BUILD_DIR"
 : > "$LOG"
 
-SKIP_TESTS=0; RESET_KEY=0; BUILD_ONLY=0; WATCH_ONLY=0
+SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; BUILD_ONLY=0; WATCH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
     --reset-key)  RESET_KEY=1 ;;
+    --reset-deepl) RESET_DEEPL=1 ;;
     --build-only) BUILD_ONLY=1 ;;
     --watch-only) WATCH_ONLY=1; SKIP_TESTS=1 ;;
     *) echo "알 수 없는 옵션: $arg"; exit 2 ;;
@@ -39,6 +41,7 @@ for arg in "$@"; do
 done
 
 KEYCHAIN_SERVICE="listenclear.deepgram"
+DEEPL_KEYCHAIN_SERVICE="listenclear.deepl"
 
 step()  { printf "\n\033[1;34m▶ %s\033[0m\n" "$*"; }
 ok()    { printf "  \033[32m✓\033[0m %s\n" "$*"; }
@@ -145,26 +148,47 @@ LC_BUNDLE_ID = $BUNDLE_ID
 EOF
 
 # ────────────────────────────────────────────────
-step "3/6 Deepgram API 키"
-[ "$RESET_KEY" = 1 ] && security delete-generic-password -s "$KEYCHAIN_SERVICE" >/dev/null 2>&1
-DEEPGRAM_KEY="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null || true)"
-if [ -z "$DEEPGRAM_KEY" ]; then
-  echo "    Deepgram API 키를 붙여 넣어 주세요 (입력 내용은 화면에 보이지 않습니다)."
-  echo "    키가 없으면 그냥 Enter → Apple 온디바이스 엔진만 사용합니다. (발급: https://console.deepgram.com)"
-  read -r -s -p "    키: " DEEPGRAM_KEY; echo
-  if [ -n "$DEEPGRAM_KEY" ]; then
-    security add-generic-password -U -a "$(id -un)" -s "$KEYCHAIN_SERVICE" -w "$DEEPGRAM_KEY" \
-      || warn "Mac 키체인 저장에 실패했습니다 (다음 실행 때 다시 묻습니다)."
+step "3/6 API 키 (Deepgram 음성 인식 · DeepL 번역)"
+
+# Mac 키체인에서 키를 읽고, 없으면 입력받아 저장한다.
+#   ask_key <키체인 이름> <표시 이름> <다시 입력 여부> <발급 주소> <없을 때 안내>
+ask_key() {
+  local service="$1" label="$2" reset="$3" url="$4" fallback="$5" value
+  [ "$reset" = 1 ] && security delete-generic-password -s "$service" >/dev/null 2>&1
+  value="$(security find-generic-password -s "$service" -w 2>/dev/null || true)"
+  if [ -z "$value" ]; then
+    echo "    $label API 키를 붙여 넣어 주세요 (입력 내용은 화면에 보이지 않습니다)." >&2
+    echo "    키가 없으면 그냥 Enter → $fallback (발급: $url)" >&2
+    read -r -s -p "    키: " value; echo >&2
+    value="$(printf '%s' "$value" | tr -d '[:space:]')"
+    if [ -n "$value" ]; then
+      security add-generic-password -U -a "$(id -un)" -s "$service" -w "$value" \
+        || warn "Mac 키체인 저장에 실패했습니다 (다음 실행 때 다시 묻습니다)." >&2
+    fi
   fi
-fi
+  printf '%s' "$value"
+}
+
+DEEPGRAM_KEY="$(ask_key "$KEYCHAIN_SERVICE" "Deepgram" "$RESET_KEY" "https://console.deepgram.com" "Apple 온디바이스 엔진만 사용합니다.")"
+DEEPL_KEY="$(ask_key "$DEEPL_KEYCHAIN_SERVICE" "DeepL(번역)" "$RESET_DEEPL" "https://www.deepl.com/your-account/keys" "번역 없이 진행합니다. iPhone 설정 > 번역에서 직접 입력할 수도 있습니다.")"
+
+SECRETS="$ROOT/Config/Secrets.xcconfig"
+printf '// 자동 생성 — Git에 올라가지 않음\n' > "$SECRETS"
 if [ -n "$DEEPGRAM_KEY" ]; then
-  [[ "$DEEPGRAM_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "API 키에 허용되지 않는 문자가 있습니다. --reset-key 로 다시 입력해 주세요."
-  printf '// 자동 생성 — Git에 올라가지 않음\nDEEPGRAM_API_KEY = %s\n' "$DEEPGRAM_KEY" > "$ROOT/Config/Secrets.xcconfig"
-  ok "키 확인 (••••${DEEPGRAM_KEY: -4}) — 앱 첫 실행 때 iPhone 키체인에 자동 저장됩니다."
+  [[ "$DEEPGRAM_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "Deepgram 키에 허용되지 않는 문자가 있습니다. --reset-key 로 다시 입력해 주세요."
+  printf 'DEEPGRAM_API_KEY = %s\n' "$DEEPGRAM_KEY" >> "$SECRETS"
+  ok "Deepgram 키 확인 (••••${DEEPGRAM_KEY: -4})"
 else
-  rm -f "$ROOT/Config/Secrets.xcconfig"
-  warn "키 없이 진행합니다. 나중에 --reset-key 로 추가할 수 있습니다."
+  warn "Deepgram 키 없이 진행합니다. 나중에 --reset-key 로 추가할 수 있습니다."
 fi
+if [ -n "$DEEPL_KEY" ]; then
+  [[ "$DEEPL_KEY" =~ ^[A-Za-z0-9:_-]+$ ]] || fail "DeepL 키에 허용되지 않는 문자가 있습니다. --reset-deepl 로 다시 입력해 주세요."
+  printf 'DEEPL_API_KEY = %s\n' "$DEEPL_KEY" >> "$SECRETS"
+  ok "DeepL 키 확인 (••••${DEEPL_KEY: -4})"
+else
+  warn "DeepL 키 없이 진행합니다. 나중에 --reset-deepl 로 추가할 수 있습니다."
+fi
+ok "앱 첫 실행 때 키가 iPhone 키체인에 자동 저장됩니다."
 
 # ────────────────────────────────────────────────
 step "4/6 프로젝트 생성·단위 테스트"

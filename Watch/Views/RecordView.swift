@@ -26,9 +26,9 @@ struct RecordView: View {
 
     private var translateButton: some View {
         Button(action: model.translateTapped) {
-            Text("번역").font(.system(size: 12, weight: .bold))
+            Text(translateLabel).font(.system(size: 12, weight: .bold))
         }
-        .accessibilityLabel("한국어 번역 보기")
+        .accessibilityLabel(translateLabel == "원문" ? "번역 숨기기" : "한국어 번역 보기")
     }
 
     private var engineButton: some View {
@@ -37,6 +37,13 @@ struct RecordView: View {
                 .font(.system(size: 11, weight: .bold))
         }
         .accessibilityLabel("인식 엔진 전환, 현재 \(model.engine.label)")
+    }
+
+    /// 번역 중이면 "…", 모두 번역되어 보이는 중이면 "원문"(누르면 숨김), 그 밖에는 "번역"
+    private var translateLabel: String {
+        if model.isTranslating { return "…" }
+        if model.showTranslation && model.untranslatedIDs.isEmpty && !model.units.isEmpty { return "원문" }
+        return "번역"
     }
 
     // MARK: - 하단
@@ -84,6 +91,12 @@ struct RecordView: View {
                         Text(unit.text + (unit.continues ? " …" : ""))
                             .font(.system(size: 16))
                             .fixedSize(horizontal: false, vertical: true)
+                        if model.showTranslation, let translation = unit.translation {
+                            Text(translation)
+                                .font(.system(size: 14))
+                                .foregroundStyle(.cyan)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     if !model.interim.isEmpty {
                         Text(model.interim)

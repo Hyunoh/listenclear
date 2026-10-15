@@ -10,6 +10,8 @@ public enum WCMessage: Equatable, Sendable {
     case engineSet(EngineSetPayload)
     case ping(PingPayload)
     case pong(PingPayload)
+    /// Watch → iPhone: 이 발화 단위들을 한국어로 번역해 달라 (번역 버튼)
+    case translateRequest(TranslateRequestPayload)
 
     public static let version = 1
 
@@ -22,6 +24,7 @@ public enum WCMessage: Equatable, Sendable {
         case .engineSet: return "engine.set"
         case .ping: return "ping"
         case .pong: return "pong"
+        case .translateRequest: return "translate.request"
         }
     }
 
@@ -35,6 +38,7 @@ public enum WCMessage: Equatable, Sendable {
         case .transcript(let p): payload = try? encoder.encode(p)
         case .engineSet(let p): payload = try? encoder.encode(p)
         case .ping(let p), .pong(let p): payload = try? encoder.encode(p)
+        case .translateRequest(let p): payload = try? encoder.encode(p)
         }
         var dict: [String: Any] = ["v": Self.version, "type": type]
         if let payload { dict["payload"] = payload }
@@ -70,6 +74,9 @@ public enum WCMessage: Equatable, Sendable {
         case "pong":
             guard let p = decode(PingPayload.self) else { return nil }
             self = .pong(p)
+        case "translate.request":
+            guard let p = decode(TranslateRequestPayload.self) else { return nil }
+            self = .translateRequest(p)
         default:
             return nil
         }
@@ -128,11 +135,14 @@ public struct TranscriptPayload: Codable, Equatable, Sendable {
         public var text: String
         public var reason: String
         public var continues: Bool
-        public init(id: Int, text: String, reason: String, continues: Bool) {
+        /// 한국어 번역 (번역 버튼을 눌러 번역한 단위만)
+        public var translation: String?
+        public init(id: Int, text: String, reason: String, continues: Bool, translation: String? = nil) {
             self.id = id
             self.text = text
             self.reason = reason
             self.continues = continues
+            self.translation = translation
         }
     }
     public var units: [Unit]
@@ -154,4 +164,10 @@ public struct EngineSetPayload: Codable, Equatable, Sendable {
 public struct PingPayload: Codable, Equatable, Sendable {
     public var t: Double
     public init(t: Double) { self.t = t }
+}
+
+public struct TranslateRequestPayload: Codable, Equatable, Sendable {
+    /// 번역할 발화 단위 번호
+    public var ids: [Int]
+    public init(ids: [Int]) { self.ids = ids }
 }

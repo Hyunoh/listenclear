@@ -20,6 +20,20 @@ enum SessionArchive {
 
     static func audioURL(for id: String) -> URL { root.appendingPathComponent("\(id).m4a") }
     static func csvURL(for id: String) -> URL { root.appendingPathComponent("\(id)-segments.csv") }
+    /// 한국어 번역 (발화 단위 번호 → 번역문)
+    static func translationURL(for id: String) -> URL { root.appendingPathComponent("\(id)-ko.json") }
+
+    static func loadTranslations(id: String) -> [Int: String] {
+        guard let data = try? Data(contentsOf: translationURL(for: id)),
+              let stored = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: stored.compactMap { k, v in Int(k).map { ($0, v) } })
+    }
+
+    static func saveTranslations(_ translations: [Int: String], id: String) {
+        let stored = Dictionary(uniqueKeysWithValues: translations.map { (String($0.key), $0.value) })
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        try? data.write(to: translationURL(for: id), options: .atomic)
+    }
 
     @discardableResult
     static func saveCSV(_ units: [CommittedUnit], id: String) -> URL? {

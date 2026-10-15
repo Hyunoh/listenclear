@@ -44,15 +44,21 @@ enum KeychainStore {
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
-    /// tools/setup-mac.sh가 빌드에 넣어 준 API 키를 첫 실행 때 이 기기 Keychain으로 옮긴다.
-    /// (스크립트에서 키를 바꾸고 다시 설치하면 새 키로 갱신된다)
+    /// tools/setup-mac.sh가 빌드에 넣어 준 API 키를 이 기기 Keychain으로 옮긴다.
+    /// 빌드에 든 키가 바뀌었을 때만 옮기므로, 앱 설정에서 직접 바꾼 키를 다음 실행 때 덮어쓰지 않는다.
+    /// (값 자체가 아니라 끝 4자리와 길이만 기억한다)
     static func importBundledKeys() {
-        let bundled: [(infoKey: String, key: Key)] = [("LCDeepgramAPIKey", .deepgram)]
+        let bundled: [(infoKey: String, key: Key)] = [("LCDeepgramAPIKey", .deepgram), ("LCDeepLAPIKey", .deepl)]
+        let defaults = UserDefaults.standard
         for item in bundled {
             guard let value = Bundle.main.object(forInfoDictionaryKey: item.infoKey) as? String else { continue }
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, !trimmed.hasPrefix("$("), get(item.key) != trimmed else { continue }
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("$(") else { continue }
+            let fingerprint = "\(trimmed.count)-\(trimmed.suffix(4))"
+            let marker = "importedKey.\(item.key.rawValue)"
+            guard defaults.string(forKey: marker) != fingerprint || get(item.key) == nil else { continue }
             set(trimmed, for: item.key)
+            defaults.set(fingerprint, forKey: marker)
         }
     }
 

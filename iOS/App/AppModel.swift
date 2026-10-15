@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
     let connectivity = PhoneSessionManager()
     /// 문장 구간 재생 (기록 상세·녹음을 마친 실시간 화면에서 사용)
     let player = SegmentPlayer()
+    /// 한국어 번역 (버튼을 눌렀을 때만, PRD F6)
+    let translator = TranslationService()
     private let router = EngineRouter()
     private let phoneMic = PhoneMicSource()
     private var policy = SegmentPolicy()
@@ -32,6 +34,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastCSV: URL?
     /// 방금 마친 세션의 오디오. 실시간 화면에서 문장을 누르면 이 파일의 해당 구간을 재생한다.
     @Published private(set) var lastAudioURL: URL?
+    /// 발화 단위 번호 → 한국어 번역 (현재·방금 마친 세션)
+    @Published private(set) var translations: [Int: String] = [:]
+    @Published private(set) var isTranslating = false
     @Published private(set) var droppedChunks = 0
 
     // MARK: 내부 상태
@@ -45,6 +50,8 @@ final class AppModel: ObservableObject {
     private var engineHeardUntil: Double = 0
     private var lastWatchSend: Double = 0
     private var watchSendScheduled = false
+    /// 번역 요청을 보낸 뒤 결과를 기다리는 단위 (중복 요청 방지)
+    private var translatingIDs: Set<Int> = []
 
     var segmentStats: SegmentStats { SegmentStats(units: units) }
 
@@ -100,6 +107,8 @@ final class AppModel: ObservableObject {
         engineLatency.reset()
         lastCSV = nil
         lastAudioURL = nil
+        translations = [:]
+        translatingIDs = []
         player.stop()
         policy = SegmentPolicy(config: settings.segmentConfig)
 
@@ -279,6 +288,46 @@ final class AppModel: ObservableObject {
         scheduleWatchUpdate()
     }
 
+    // MARK: - 번역 (PRD F6)
+
+    /// 아직 번역하지 않은 단위를 번역한다. ids가 nil이면 전체.
+    /// 녹음 중이어도 지금까지 확정된 단위만 번역하고, 이후 단위는 다시 누를 때 번역한다(버튼을 눌렀을 때만 번역).
+    func translate(ids: [Int]? = nil) {
+        let wanted = ids.map { Set($0) }
+        let targets = units.filter {
+            (wanted?.contains($0.index) ?? true) && translations[$0.index] == nil && !translatingIDs.contains($0.index)
+        }
+        guard !targets.isEmpty else {
+            sendTranscript()   // 이미 번역된 단위면 Watch에 다시 보내 준다
+            return
+        }
+        let targetIDs = targets.map(\.index)
+        translatingIDs.formUnion(targetIDs)
+        isTranslating = true
+        let texts = targets.map(\.text)
+        let sessionAtRequest = sessionID
+        Task {
+            do {
+                let results = try await translator.translate(texts)
+                // 그사이 새 녹음을 시작했으면 결과를 버린다
+                if sessionID == sessionAtRequest {
+                    for (id, text) in zip(targetIDs, results) { translations[id] = text }
+                    if let id = sessionID { SessionArchive.saveTranslations(translations, id: id) }
+                }
+            } catch {
+                notice = error.localizedDescription
+                sendState()
+            }
+            translatingIDs.subtract(targetIDs)
+            isTranslating = !translatingIDs.isEmpty
+            sendTranscript()
+        }
+    }
+
+    var hasUntranslatedUnits: Bool {
+        units.contains { translations[$0.index] == nil }
+    }
+
     // MARK: - Watch 전송
 
     private func scheduleWatchUpdate() {
@@ -298,7 +347,8 @@ final class AppModel: ObservableObject {
     private func sendTranscript() {
         lastWatchSend = ProcessInfo.processInfo.systemUptime
         let recent = units.suffix(8).map {
-            TranscriptPayload.Unit(id: $0.index, text: $0.text, reason: $0.reason.rawValue, continues: $0.continues)
+            TranscriptPayload.Unit(id: $0.index, text: $0.text, reason: $0.reason.rawValue, continues: $0.continues,
+                                   translation: translations[$0.index])
         }
         connectivity.send(.transcript(TranscriptPayload(units: recent, interim: openText, echoCaptureTime: lastEcho)))
     }
@@ -323,6 +373,8 @@ final class AppModel: ObservableObject {
             stopSession()
         case .engineSet(let payload):
             switchEngine(payload.engine)
+        case .translateRequest(let payload):
+            translate(ids: payload.ids)
         default:
             break
         }

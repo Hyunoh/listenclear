@@ -360,13 +360,15 @@ final class SegmentPolicy {
 - 강제 분할 조각(`continues == true` 또는 직전 단위가 분할된 경우)은 앞뒤 단위를 **문맥으로만** 함께 보낸다. DeepL은 `context` 파라미터, LLM은 `{"context_before":…, "context_after":…}` 필드를 쓰고 "번역 대상 id만 출력" 규칙을 적용한다.
 - 출력: `[{id, ko}]`. **`TranslationValidator`가 id 집합 일치, 빈 문자열 없음, 원문 대비 비정상적으로 짧은 번역(길이 비율 임계값)을 검사**한다.
 - 검증에 실패하면 실패한 id만 1회 재요청한다. 다시 실패하면 오류를 표시하고 부분 결과는 숨긴다.
-- 긴 세션은 40문장 단위로 나눠 요청한다.
+- 긴 세션은 나눠 요청한다.
+- **구현 (2026-10-15, DeepL)**: `ListenCore/Translation` — `TranslationBatcher`가 10단위씩 묶고 묶음 앞뒤 3단위까지를 `context`로 보낸다. `DeepLAPI.parse`가 결과 개수 일치·빈 번역 없음을 검사하고, 실패하면 그 묶음만 1회 재요청한 뒤 오류를 표시한다. iPhone `TranslationService`, 저장은 `Sessions/<id>-ko.json`(단위 번호 → 번역). Watch는 `translate.request {ids}`로 요청하고, 결과는 `transcript.update`의 `units[].translation`으로 받는다.
 
 ### 9.2 DeepL (`DeepLProvider`, 기본)
 - `POST https://api-free.deepl.com/v2/translate` (키가 `:fx`로 끝나면 free, 아니면 `api.deepl.com`)
 - 헤더 `Authorization: DeepL-Auth-Key <key>`
-- 본문 `{"text":[...], "source_lang":"EN", "target_lang":"KO", "split_sentences":"0", "preserve_formatting":true}`
-  - `split_sentences: "0"` → 입력 배열과 출력 배열이 1:1로 대응한다.
+- 본문 `{"text":[...], "source_lang":"EN", "target_lang":"KO", "context":"…", "preserve_formatting":true}`
+  - 입력 배열 항목 하나에 결과 하나가 대응한다(항목 안 문장 나눔은 DeepL 기본값). 개수는 `DeepLAPI.parse`가 다시 확인한다.
+  - 키 입력: iPhone 설정 > 번역, 또는 `tools/setup-mac.sh`(Mac 키체인 → `DEEPL_API_KEY` → Info.plist `LCDeepLAPIKey` → 첫 실행 때 iPhone Keychain)
 
 ### 9.3 Claude (`AnthropicClient`)
 - `POST https://api.anthropic.com/v1/messages`, 헤더 `x-api-key`, `anthropic-version: 2023-06-01`

@@ -50,6 +50,7 @@ targets:
         NSSpeechRecognitionUsageDescription: 기기 내 음성 인식으로 영어를 받아 적습니다.
         # tools/setup-mac.sh 가 Config/Secrets.xcconfig 에 넣은 키. 앱 첫 실행 때 Keychain으로 옮겨진다.
         LCDeepgramAPIKey: $(DEEPGRAM_API_KEY)
+        LCDeepLAPIKey: $(DEEPL_API_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID)

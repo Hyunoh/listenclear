@@ -31,7 +31,10 @@ final class WCMessageTests: XCTestCase {
                                           interim: "what can", echoCaptureTime: 12.5)),
             .engineSet(EngineSetPayload(engine: .apple)),
             .ping(PingPayload(t: 1)),
-            .pong(PingPayload(t: 2))
+            .pong(PingPayload(t: 2)),
+            .translateRequest(TranslateRequestPayload(ids: [3, 4])),
+            .transcript(TranscriptPayload(units: [.init(id: 4, text: "Sure.", reason: "pause", continues: false, translation: "물론이죠.")],
+                                          interim: "", echoCaptureTime: nil))
         ]
         for message in messages {
             XCTAssertEqual(WCMessage(dictionary: message.dictionary()), message, message.type)
