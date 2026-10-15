@@ -355,7 +355,7 @@ final class SegmentPolicy {
 - ListenCore `Dictionary/`: `OxfordParser`(외부 라이브러리 없이 `HTMLText`로 태그 짝을 맞춰 위 셀렉터를 해석. 본문 뜻은 숙어 목록 앞까지만, 여러 단어 검색어는 표제어 또는 `idm-g`가 일치할 때만), `LookupText`(정규화·검색 주소), `ClaudeAPI`(AI 풀이), `NoteItem`·`NoteBook`(날짜별 묶음). 테스트: `DictionaryTests` — 픽스처는 페이지 구조를 줄인 예시이므로 실제 페이지로 다시 확인한다.
 - iPhone `DictionaryService`: 고른 그대로 → `NLTagger(.lemma)` 기본형(여러 단어도 단어별) → 없으면 Claude. Oxford 결과의 앞 3개 뜻에 DeepL 한국어를 붙인다.
 - AI 풀이: Claude Messages API를 HTTP로 직접 호출(Swift SDK 없음). 기본 `claude-opus-5-5`(설정에서 Sonnet 5.5·Haiku 5.5 선택), `output_config: {effort: "low", format: json_schema}`, Opus·Sonnet은 `fallbacks: "default"` + `anthropic-beta: server-side-fallback-2026-07-01`. `stop_reason == "refusal"`은 오류로 표시한다. 결과 필드: headword, partOfSpeech, definition, koreanMeaning, meaningInContext, example.
-- 선택 UI `SelectableWords`: ‘범위 선택’을 켜면 단어 탭 = 한 단어 조회, 길게 누른 채 끌기 = 범위 조회(문장 탭 재생·길게 눌러 번역은 그동안 꺼짐).
+- 선택 UI `SelectableWords`: ‘범위 선택’을 켜면 단어 탭 = 한 단어 조회, 길게 누른 채 끌기 = 범위 조회(문장 탭 재생·길게 눌러 번역은 그동안 꺼짐). 끌기는 SwiftUI DragGesture가 ScrollView 스크롤을 막아(실측) `UILongPressGestureRecognizer`(`UIGestureRecognizerRepresentable`, 0.3초·허용 이동 8pt)로 처리한다. 범위 선택 여부와 관계없이 같은 단어 배치(`WordFlowLayout`)로 그려 줄바꿈을 유지한다.
 - 노트 `NoteStore`: `Documents/notes.json`. 같은 날 같은 표현·같은 뜻은 한 번만 저장한다.
 - Watch 단어 조회(F3-2, F3-5)는 이후 단계에서 추가한다.
 

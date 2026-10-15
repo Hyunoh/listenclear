@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 단어를 누르거나 길게 누른 채 끌어서 고를 수 있는 문장 (PRD F3: 탭·드래그로 사전 조회)
 /// - 단어 탭: 그 단어를 바로 조회
@@ -22,8 +23,6 @@ struct SelectableWords: View {
     @State private var space = UUID()
     /// 길게 눌러 끈 직후 손을 뗄 때 탭으로도 인식되는 것을 막는다
     @State private var suppressTapUntil = Date.distantPast
-    /// 길게 눌러 범위를 고르는 중 (제스처가 끝나거나 취소되면 자동으로 false가 된다)
-    @GestureState private var pressing = false
 
     var body: some View {
         WordFlowLayout(spacing: 5, lineSpacing: 4) {
@@ -49,22 +48,13 @@ struct SelectableWords: View {
         .coordinateSpace(name: space)
         .onPreferenceChange(WordFramesKey.self) { frames = $0 }
         .contentShape(Rectangle())
-        // 스크롤과 함께 인식되도록 simultaneous로 붙인다. 손가락을 바로 움직이면 스크롤,
-        // 0.3초 가만히 누르고 있으면 범위 선택이 시작되고 그동안 부모가 스크롤을 멈춘다.
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.3)
-                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(space)))
-                .updating($pressing) { value, state, _ in
-                    if case .second(true, _) = value { state = true }
-                }
-                .onChanged { value in
-                    guard case .second(true, let drag?) = value, let index = wordIndex(at: drag.location) else { return }
-                    if anchor == nil { anchor = wordIndex(at: drag.startLocation) ?? index }
-                    if let anchor { dragRange = min(anchor, index)...max(anchor, index) }
-                }
-                .onEnded { _ in finishDrag() },
-            including: onSelect == nil ? .subviews : .all
-        )
+        // 여러 단어 고르기는 UIKit의 길게 누르기 인식기로 처리한다.
+        // SwiftUI 끌기(Drag) 제스처는 화면 스크롤과 손가락을 다퉈 스크롤을 막았다(2026-10-15 실측).
+        // 길게 누르기 인식기는 0.3초 안에 손가락이 움직이면 실패하므로 그때는 스크롤이 그대로 동작하고,
+        // 0.3초 가만히 누른 뒤에는 손가락 위치를 계속 알려 주므로 끌어서 범위를 고를 수 있다.
+        .gesture(RangePressRecognizer(enabled: onSelect != nil) { state, point in
+            handleRangePress(state, at: point)
+        })
         .simultaneousGesture(
             SpatialTapGesture(coordinateSpace: .named(space)).onEnded { value in
                 guard dragRange == nil, Date() > suppressTapUntil else { return }
@@ -72,13 +62,32 @@ struct SelectableWords: View {
             },
             including: onSelect == nil ? .subviews : .all
         )
-        .onChange(of: pressing) { _, isPressing in
-            onSelectingChange?(isPressing)
-            // 제스처가 취소된 경우에도 정리한다 (정상 종료면 onEnded에서 이미 처리됨)
-            if !isPressing { DispatchQueue.main.async { finishDrag() } }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityHint(onSelect == nil ? "" : "단어를 누르면 사전에서 찾습니다. 길게 누른 채 끌면 여러 단어를 고릅니다.")
+    }
+
+    private func handleRangePress(_ state: UIGestureRecognizer.State, at point: CGPoint) {
+        switch state {
+        case .began:
+            onSelectingChange?(true)
+            if let index = wordIndex(at: point) {
+                anchor = index
+                dragRange = index...index
+            }
+        case .changed:
+            guard let index = wordIndex(at: point) else { return }
+            if anchor == nil { anchor = index }
+            if let anchor { dragRange = min(anchor, index)...max(anchor, index) }
+        case .ended:
+            finishDrag()
+            onSelectingChange?(false)
+        case .cancelled, .failed:
+            anchor = nil
+            dragRange = nil
+            onSelectingChange?(false)
+        default:
+            break
+        }
     }
 
     private func finishDrag() {
@@ -104,6 +113,28 @@ struct SelectableWords: View {
         let dx = max(rect.minX - p.x, 0, p.x - rect.maxX)
         let dy = max(rect.minY - p.y, 0, p.y - rect.maxY)
         return dx * dx + dy * dy
+    }
+}
+
+/// 0.3초 길게 누른 뒤 손가락 위치를 계속 알려 주는 인식기 (단어 배치 영역 기준 좌표)
+private struct RangePressRecognizer: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    var onUpdate: (UIGestureRecognizer.State, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.3
+        recognizer.allowableMovement = 8
+        recognizer.isEnabled = enabled
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        onUpdate(recognizer.state, context.converter.localLocation)
     }
 }
 

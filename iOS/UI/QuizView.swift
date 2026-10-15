@@ -116,6 +116,8 @@ struct QuizRunView: View {
     @State private var questions: [QuizQuestion] = []
     @State private var index = 0
     @State private var picked: Int?
+    /// 힌트(한국어 뜻)를 펼친 보기 번호
+    @State private var revealedHints: Set<Int> = []
     @State private var wrong: [WrongAnswer] = []
     @State private var finished = false
     /// 틀린 것만 다시 푸는 중인지 (점수는 세트 전체를 풀었을 때만 기록)
@@ -153,19 +155,7 @@ struct QuizRunView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { i, choice in
-                    Button { if picked == nil { answer(i, q) } } label: {
-                        HStack(alignment: .top) {
-                            Text("\(i + 1)").font(.subheadline.bold()).frame(width: 18)
-                            Text(choice).multilineTextAlignment(.leading)
-                            Spacer()
-                            if picked != nil, i == q.answerIndex { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                            if picked == i, i != q.answerIndex { Image(systemName: "xmark.circle.fill").foregroundStyle(.red) }
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(choiceColor(i, q)))
-                    }
-                    .buttonStyle(.plain)
+                    choiceRow(q, index: i, text: choice)
                 }
                 if picked != nil {
                     Button(index + 1 < questions.count ? "다음 문제" : "결과 보기") { next() }
@@ -176,6 +166,46 @@ struct QuizRunView: View {
             }
             .padding(16)
         }
+    }
+
+    /// 보기 한 줄: 번호 · 영문 뜻 (누르면 답) · ‘힌트’ 버튼 (누르면 이 보기만 한국어 뜻 표시)
+    private func choiceRow(_ q: QuizQuestion, index i: Int, text: String) -> some View {
+        let hint = q.hints[i]
+        return HStack(alignment: .top, spacing: 8) {
+            Button { if picked == nil { answer(i, q) } } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("\(i + 1)").font(.subheadline.bold()).frame(width: 18)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(text).multilineTextAlignment(.leading)
+                        if let hint, revealedHints.contains(i) {
+                            Text(hint).font(.callout).foregroundStyle(Color.lcAccent)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if picked != nil, i == q.answerIndex { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    if picked == i, i != q.answerIndex { Image(systemName: "xmark.circle.fill").foregroundStyle(.red) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if hint != nil {
+                Button {
+                    if revealedHints.contains(i) { revealedHints.remove(i) } else { revealedHints.insert(i) }
+                } label: {
+                    Text(revealedHints.contains(i) ? "숨김" : "힌트")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().strokeBorder(Color.lcAccent))
+                        .foregroundStyle(Color.lcAccent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(i + 1)번 보기 한국어 뜻 \(revealedHints.contains(i) ? "숨기기" : "보기")")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(choiceColor(i, q)))
     }
 
     private func choiceColor(_ i: Int, _ q: QuizQuestion) -> Color {
@@ -212,6 +242,9 @@ struct QuizRunView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(item.question.expression) · \(item.question.kind.label)").font(.headline)
                             Text("정답: \(item.question.answer)").foregroundStyle(.green)
+                            if let hint = item.question.hints[item.question.answerIndex] {
+                                Text(hint).font(.footnote).foregroundStyle(.secondary)
+                            }
                             Text("내 답: \(item.question.choices[item.picked])").foregroundStyle(.red)
                             if !item.question.context.isEmpty {
                                 Text("“\(item.question.context)”")
@@ -232,6 +265,7 @@ struct QuizRunView: View {
         questions = QuizBuilder.questions(for: items, allNotes: allNotes, using: &rng)
         index = 0
         picked = nil
+        revealedHints = []
         wrong = []
         finished = false
         retryingWrong = retry
@@ -244,6 +278,7 @@ struct QuizRunView: View {
 
     private func next() {
         picked = nil
+        revealedHints = []
         if index + 1 < questions.count {
             index += 1
         } else {

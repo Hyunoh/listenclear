@@ -22,7 +22,7 @@ final class QuizTests: XCTestCase {
         XCTAssertEqual(sets[2].items.first?.expression, "word40")
     }
 
-    func testMeaningQuestionsHaveFourUniqueChoicesWithAnswer() {
+    func testMeaningQuestionsUseEnglishDefinitionsWithKoreanHints() {
         var rng = SeededGenerator(seed: 1)
         let all = notes(25)
         let questions = QuizBuilder.questions(for: Array(all.prefix(20)), allNotes: all, using: &rng)
@@ -30,10 +30,15 @@ final class QuizTests: XCTestCase {
         for q in questions {
             XCTAssertEqual(q.kind, .meaning, "재료가 없으면 뜻 문제만")
             XCTAssertEqual(q.choices.count, 4)
+            XCTAssertEqual(q.hints.count, 4)
             XCTAssertEqual(Set(q.choices).count, 4, "보기 중복 없음")
             let note = all.first { $0.id == q.noteID }!
-            XCTAssertEqual(q.answer, note.korean)
-            XCTAssertTrue(q.choices.allSatisfy { $0.hasPrefix("뜻") }, "노트가 충분하면 다른 노트의 뜻으로 보기를 만든다")
+            XCTAssertEqual(q.answer, note.definition, "정답은 영영 뜻")
+            XCTAssertTrue(q.choices.allSatisfy { $0.hasPrefix("definition") }, "노트가 충분하면 다른 노트의 영영 뜻으로 보기를 만든다")
+            for (choice, hint) in zip(q.choices, q.hints) {
+                // "definition N" ↔ "뜻N"
+                XCTAssertEqual(hint, "뜻" + choice.dropFirst("definition ".count))
+            }
         }
     }
 
@@ -42,13 +47,15 @@ final class QuizTests: XCTestCase {
         let one = notes(1)
         let q = QuizBuilder.questions(for: one, allNotes: one, using: &rng)[0]
         XCTAssertEqual(q.choices.count, 4)
-        XCTAssertEqual(q.answer, "뜻0")
+        XCTAssertEqual(Set(q.choices).count, 4)
+        XCTAssertEqual(q.answer, "definition 0")
+        XCTAssertEqual(q.hints[q.answerIndex], "뜻0")
+        XCTAssertTrue(q.hints.allSatisfy { $0 != nil }, "기본 보기에도 한국어 힌트가 있다")
 
-        let english = notes(2, korean: false)
-        let e = QuizBuilder.questions(for: english, allNotes: english, using: &rng)[0]
+        let noKorean = notes(2, korean: false)
+        let e = QuizBuilder.questions(for: noKorean, allNotes: noKorean, using: &rng)[0]
         XCTAssertEqual(e.choices.count, 4)
-        XCTAssertTrue(e.answer.hasPrefix("definition"), "한국어 뜻이 없으면 영영 뜻으로 묻는다")
-        XCTAssertFalse(e.choices.contains { $0.hasPrefix("뜻") || QuizBuilder.fallbackKorean.contains($0) }, "보기 언어를 섞지 않는다")
+        XCTAssertNil(e.hints[e.answerIndex], "한국어 뜻이 없는 노트는 힌트가 없다")
     }
 
     func testSynonymAndAntonymUsedWhenMaterialExists() {
