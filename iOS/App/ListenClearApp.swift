@@ -42,16 +42,12 @@ struct RootView: View {
         case .sessions:
             SessionsView()
         case .notes:
-            ComingSoonView(
-                title: "노트",
-                systemImage: "book.closed",
-                message: "사전에서 ‘저장’한 단어·표현이 날짜별로 모이는 곳입니다.\n사전 조회와 함께 Phase 3에서 제공됩니다."
-            )
+            NotesView(notes: model.notes)
         case .quiz:
             ComingSoonView(
                 title: "퀴즈",
                 systemImage: "checklist",
-                message: "노트에 저장한 표현을 20개씩 묶어 뜻·동의어·반의어 4지선다로 복습합니다.\nPhase 3에서 제공됩니다."
+                message: "노트에 저장한 표현을 20개씩 묶어 뜻·동의어·반의어 4지선다로 복습합니다.\n사전·노트 다음 순서로 제공됩니다."
             )
         case .settings:
             SettingsView(settings: model.settings)

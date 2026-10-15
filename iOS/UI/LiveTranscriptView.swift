@@ -11,6 +11,9 @@ struct LiveTranscriptView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var player: SegmentPlayer
+    /// 범위 선택(사전 조회) 모드: 켜져 있으면 단어를 눌러 사전을 찾는다 (문장 탭 재생은 잠시 멈춤)
+    @State private var selectMode = false
+    @State private var lookup: LookupRequest?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,6 +38,9 @@ struct LiveTranscriptView: View {
         .onAppear(perform: syncPlayer)
         .onChange(of: model.lastAudioURL) { _, _ in syncPlayer() }
         .onDisappear { player.stop() }
+        .sheet(item: $lookup) { request in
+            DictionarySheet(request: request, dictionary: model.dictionary, notes: model.notes)
+        }
     }
 
     /// 위 한 줄 + 상태 한 줄
@@ -42,10 +48,15 @@ struct LiveTranscriptView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Button {
-                    model.notice = "‘범위 선택’으로 단어·숙어를 골라 Oxford 사전을 조회하는 기능은 Phase 3에서 제공됩니다."
+                    selectMode.toggle()
+                    if selectMode { player.pause() }
                 } label: {
-                    Text("범위 선택")
+                    Text(selectMode ? "선택 끝" : "범위 선택")
+                        .foregroundStyle(selectMode ? Color.white : Color.lcAccent)
                 }
+                .tint(selectMode ? Color.lcAccent : nil)
+                .background(Capsule().fill(selectMode ? Color.lcAccent : Color.clear))
+                .accessibilityLabel(selectMode ? "범위 선택 끝내기" : "범위 선택: 단어를 눌러 사전 찾기")
                 Button(action: translateButtonTapped) {
                     HStack(spacing: 4) {
                         if model.isTranslating { ProgressView().controlSize(.mini) }
@@ -136,25 +147,37 @@ struct LiveTranscriptView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 60)
                     }
+                    if selectMode {
+                        Text("단어를 누르면 사전에서 찾습니다. 여러 단어는 길게 누른 채 끌어서 고르세요.")
+                            .font(.caption)
+                            .foregroundStyle(Color.lcAccent)
+                    }
                     ForEach(Array(model.units.enumerated()), id: \.element.id) { position, unit in
-                        UnitRow(unit: unit, showReason: false, playState: playState(position),
-                                translation: settings.showTranslation ? model.translations[unit.index] : nil)
-                            .contentShape(Rectangle())
-                            .onTapGesture { tap(position) }
-                            .contextMenu {
-                                Button {
-                                    settings.showTranslation = true
-                                    model.translate(ids: [unit.index])
-                                } label: {
-                                    Label("이 문장 번역", systemImage: "character.book.closed.ko")
-                                }
-                                .disabled(model.translations[unit.index] != nil)
-                                Button {
-                                    UIPasteboard.general.string = unit.text
-                                } label: {
-                                    Label("원문 복사", systemImage: "doc.on.doc")
-                                }
+                        let translation = settings.showTranslation ? model.translations[unit.index] : nil
+                        if selectMode {
+                            UnitRow(unit: unit, showReason: false, translation: translation,
+                                    highlighted: highlight(for: unit)) { range in
+                                select(range, in: unit)
                             }
+                        } else {
+                            UnitRow(unit: unit, showReason: false, playState: playState(position), translation: translation)
+                                .contentShape(Rectangle())
+                                .onTapGesture { tap(position) }
+                                .contextMenu {
+                                    Button {
+                                        settings.showTranslation = true
+                                        model.translate(ids: [unit.index])
+                                    } label: {
+                                        Label("이 문장 번역", systemImage: "character.book.closed.ko")
+                                    }
+                                    .disabled(model.translations[unit.index] != nil)
+                                    Button {
+                                        UIPasteboard.general.string = unit.text
+                                    } label: {
+                                        Label("원문 복사", systemImage: "doc.on.doc")
+                                    }
+                                }
+                        }
                     }
                     if !model.openText.isEmpty {
                         Text(model.openText)
@@ -197,6 +220,23 @@ struct LiveTranscriptView: View {
         })
     }
 
+    // MARK: - 사전 조회 (PRD F3)
+
+    private func unitKey(_ unit: CommittedUnit) -> String { "live-\(unit.index)" }
+
+    private func highlight(for unit: CommittedUnit) -> ClosedRange<Int>? {
+        guard let lookup, lookup.unitKey == unitKey(unit) else { return nil }
+        return lookup.range
+    }
+
+    private func select(_ range: ClosedRange<Int>, in unit: CommittedUnit) {
+        let words = UnitRow.words(of: unit)
+        guard range.upperBound < words.count else { return }
+        lookup = LookupRequest(unitKey: unitKey(unit), range: range,
+                               selection: words[range].joined(separator: " "),
+                               sentence: unit.text, sessionID: model.currentSessionID)
+    }
+
     /// 무료 계정 설치가 24시간 안에 만료되는지
     static var expiryIsUrgent: Bool {
         guard let info = ProvisioningProfileReader.current(), info.isFreeAccount else { return false }
@@ -217,18 +257,31 @@ private struct UnitRow: View {
     var playState: PlayState = .none
     /// 표시할 한국어 번역 (없으면 표시하지 않음)
     var translation: String? = nil
+    /// 범위 선택 모드: 조회 중인 단어 범위
+    var highlighted: ClosedRange<Int>? = nil
+    /// 범위 선택 모드일 때만 값이 있다: 단어를 고르면 호출
+    var onSelectWords: ((ClosedRange<Int>) -> Void)? = nil
+
+    static func words(of unit: CommittedUnit) -> [String] {
+        unit.text.split(separator: " ").map(String.init)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if playState != .none {
-                    Image(systemName: playState == .playing ? "speaker.wave.2.fill" : "pause.fill")
-                        .font(.footnote)
-                        .foregroundStyle(Color.lcAccent)
+            if let onSelectWords {
+                SelectableWords(words: Self.words(of: unit), highlighted: highlighted,
+                                trailing: unit.continues ? "…" : nil, onSelect: onSelectWords)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if playState != .none {
+                        Image(systemName: playState == .playing ? "speaker.wave.2.fill" : "pause.fill")
+                            .font(.footnote)
+                            .foregroundStyle(Color.lcAccent)
+                    }
+                    (Text(unit.text) + Text(unit.continues ? " …" : "").foregroundColor(.orange))
+                        .font(.system(.title3, design: .serif))
+                        .foregroundStyle(playState == .none ? Color.primary : Color.lcAccent)
                 }
-                (Text(unit.text) + Text(unit.continues ? " …" : "").foregroundColor(.orange))
-                    .font(.system(.title3, design: .serif))
-                    .foregroundStyle(playState == .none ? Color.primary : Color.lcAccent)
             }
             if let translation {
                 Text(translation)

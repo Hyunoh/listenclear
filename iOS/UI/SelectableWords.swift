@@ -1,0 +1,147 @@
+import SwiftUI
+
+/// 단어를 누르거나 길게 누른 채 끌어서 고를 수 있는 문장 (PRD F3: 탭·드래그로 사전 조회)
+/// - 단어 탭: 그 단어를 바로 조회
+/// - 길게 누른 뒤 끌기: 처음 단어부터 손가락이 있는 단어까지 범위를 골라, 손을 떼면 조회
+struct SelectableWords: View {
+    let words: [String]
+    var font: Font = .system(.title3, design: .serif)
+    var color: Color = .primary
+    /// 조회 중인 범위 (시트가 열려 있는 동안 강조)
+    var highlighted: ClosedRange<Int>?
+    /// 문장 끝에 붙이는 이어짐 표시 등 (고를 수 없음)
+    var trailing: String?
+    let onSelect: (ClosedRange<Int>) -> Void
+
+    @State private var frames: [Int: CGRect] = [:]
+    @State private var anchor: Int?
+    @State private var dragRange: ClosedRange<Int>?
+    @State private var space = UUID()
+    /// 길게 눌러 끈 직후 손을 뗄 때 탭으로도 인식되는 것을 막는다
+    @State private var suppressTapUntil = Date.distantPast
+
+    var body: some View {
+        WordFlowLayout(spacing: 5, lineSpacing: 4) {
+            ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                Text(word)
+                    .font(font)
+                    .foregroundStyle(color)
+                    .padding(.horizontal, 1)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isSelected(index) ? Color.lcAccent.opacity(0.22) : Color.clear)
+                    )
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: WordFramesKey.self, value: [index: geo.frame(in: .named(space))])
+                        }
+                    )
+            }
+            if let trailing {
+                Text(trailing).font(font).foregroundStyle(.orange)
+            }
+        }
+        .coordinateSpace(name: space)
+        .onPreferenceChange(WordFramesKey.self) { frames = $0 }
+        .contentShape(Rectangle())
+        .gesture(
+            LongPressGesture(minimumDuration: 0.3)
+                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(space)))
+                .onChanged { value in
+                    guard case .second(true, let drag?) = value, let index = wordIndex(at: drag.location) else { return }
+                    if anchor == nil { anchor = wordIndex(at: drag.startLocation) ?? index }
+                    if let anchor { dragRange = min(anchor, index)...max(anchor, index) }
+                }
+                .onEnded { _ in
+                    suppressTapUntil = Date().addingTimeInterval(0.4)
+                    if let dragRange { onSelect(dragRange) }
+                    anchor = nil
+                    dragRange = nil
+                }
+        )
+        .simultaneousGesture(
+            SpatialTapGesture(coordinateSpace: .named(space)).onEnded { value in
+                guard dragRange == nil, Date() > suppressTapUntil else { return }
+                if let index = wordIndex(at: value.location) { onSelect(index...index) }
+            }
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("단어를 누르면 사전에서 찾습니다. 길게 누른 채 끌면 여러 단어를 고릅니다.")
+    }
+
+    private func isSelected(_ index: Int) -> Bool {
+        (dragRange ?? highlighted)?.contains(index) ?? false
+    }
+
+    /// 손가락 위치의 단어 (단어 사이 빈칸이면 같은 줄의 가장 가까운 단어)
+    private func wordIndex(at point: CGPoint) -> Int? {
+        if let hit = frames.first(where: { $0.value.insetBy(dx: -3, dy: -3).contains(point) }) { return hit.key }
+        let sameLine = frames.filter { point.y >= $0.value.minY - 4 && point.y <= $0.value.maxY + 4 }
+        let pool = sameLine.isEmpty ? frames : sameLine
+        return pool.min { distance($0.value, point) < distance($1.value, point) }?.key
+    }
+
+    private func distance(_ rect: CGRect, _ p: CGPoint) -> CGFloat {
+        let dx = max(rect.minX - p.x, 0, p.x - rect.maxX)
+        let dy = max(rect.minY - p.y, 0, p.y - rect.maxY)
+        return dx * dx + dy * dy
+    }
+}
+
+private struct WordFramesKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// 단어를 왼쪽부터 채우고 넘치면 다음 줄로 넘기는 배치
+struct WordFlowLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height)),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if needed > width, !current.indices.isEmpty {
+                rows.append(current)
+                current = Row()
+            }
+            current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.indices.append(index)
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
+    }
+}

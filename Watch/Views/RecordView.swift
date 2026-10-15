@@ -104,17 +104,6 @@ struct RecordView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !model.isRecording && !model.eventLog.isEmpty {
-                        // 진단 기록: 녹음이 끊긴 원인을 확인하기 위한 최근 사건
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("최근 기록").font(.system(size: 10, weight: .semibold))
-                            ForEach(Array(model.eventLog.suffix(6).enumerated()), id: \.offset) { _, line in
-                                Text(line).font(.system(size: 9).monospacedDigit())
-                            }
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 6)
-                    }
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

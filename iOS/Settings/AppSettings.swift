@@ -18,6 +18,8 @@ final class AppSettings: ObservableObject {
     @Published var silenceThresholdDB: Double { didSet { defaults.set(silenceThresholdDB, forKey: "silenceThresholdDB") } }
     /// 번역 엔진 (현재 DeepL만 사용 가능)
     @Published var translationEngine: TranslationEngine { didSet { defaults.set(translationEngine.rawValue, forKey: "translationEngine") } }
+    /// AI 풀이(사전에 없는 표현)에 쓰는 Claude 모델
+    @Published var claudeModel: ClaudeAPI.Model { didSet { defaults.set(claudeModel.rawValue, forKey: "claudeModel") } }
     /// 번역을 원문 아래에 표시
     @Published var showTranslation: Bool { didSet { defaults.set(showTranslation, forKey: "showTranslation") } }
     /// 클라우드 엔진 실패 시 온디바이스로 자동 전환
@@ -35,7 +37,8 @@ final class AppSettings: ObservableObject {
             "silenceThresholdDB": -45.0,
             "autoFallback": true,
             "translationEngine": TranslationEngine.deepl.rawValue,
-            "showTranslation": true
+            "showTranslation": true,
+            "claudeModel": ClaudeAPI.Model.opus.rawValue
         ])
         watchStandby = defaults.bool(forKey: "watchStandby")
         engine = EngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .deepgram
@@ -48,6 +51,7 @@ final class AppSettings: ObservableObject {
         autoFallback = defaults.bool(forKey: "autoFallback")
         translationEngine = TranslationEngine(rawValue: defaults.string(forKey: "translationEngine") ?? "") ?? .deepl
         showTranslation = defaults.bool(forKey: "showTranslation")
+        claudeModel = ClaudeAPI.Model(rawValue: defaults.string(forKey: "claudeModel") ?? "") ?? .opus
     }
 
     var segmentConfig: SegmentPolicyConfig {

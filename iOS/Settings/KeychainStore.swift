@@ -48,7 +48,7 @@ enum KeychainStore {
     /// 빌드에 든 키가 바뀌었을 때만 옮기므로, 앱 설정에서 직접 바꾼 키를 다음 실행 때 덮어쓰지 않는다.
     /// (값 자체가 아니라 끝 4자리와 길이만 기억한다)
     static func importBundledKeys() {
-        let bundled: [(infoKey: String, key: Key)] = [("LCDeepgramAPIKey", .deepgram), ("LCDeepLAPIKey", .deepl)]
+        let bundled: [(infoKey: String, key: Key)] = [("LCDeepgramAPIKey", .deepgram), ("LCDeepLAPIKey", .deepl), ("LCAnthropicAPIKey", .anthropic)]
         let defaults = UserDefaults.standard
         for item in bundled {
             guard let value = Bundle.main.object(forInfoDictionaryKey: item.infoKey) as? String else { continue }

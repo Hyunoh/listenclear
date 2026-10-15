@@ -1,0 +1,50 @@
+import Foundation
+import ListenCore
+
+/// 노트(단어장) 저장소 (PRD F3-1). Documents/notes.json에 저장해 재설치해도 유지된다.
+@MainActor
+final class NoteStore: ObservableObject {
+    @Published private(set) var items: [NoteItem] = []
+
+    private let url: URL = {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("notes.json")
+    }()
+
+    init() {
+        if let data = try? Data(contentsOf: url) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            items = (try? decoder.decode([NoteItem].self, from: data)) ?? []
+        }
+    }
+
+    var days: [NoteBook.Day] { NoteBook.groupedByDay(items) }
+
+    /// 같은 날 같은 표현·같은 뜻은 한 번만 저장한다
+    func contains(expression: String, definition: String) -> Bool {
+        let today = Calendar.current.startOfDay(for: Date())
+        return items.contains {
+            $0.expression.caseInsensitiveCompare(expression) == .orderedSame && $0.definition == definition
+                && Calendar.current.startOfDay(for: $0.savedAt) == today
+        }
+    }
+
+    func add(_ item: NoteItem) {
+        guard !contains(expression: item.expression, definition: item.definition) else { return }
+        items.append(item)
+        save()
+    }
+
+    func delete(_ id: UUID) {
+        items.removeAll { $0.id == id }
+        save()
+    }
+
+    private func save() {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted]
+        guard let data = try? encoder.encode(items) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+}

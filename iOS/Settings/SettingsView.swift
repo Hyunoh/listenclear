@@ -74,11 +74,22 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("모델", selection: $settings.claudeModel) {
+                        ForEach(ClaudeAPI.Model.allCases) { Text($0.label).tag($0) }
+                    }
+                    APIKeyEditor(key: .anthropic, placeholder: "Anthropic API 키 입력 (sk-ant-…)")
+                } header: {
+                    Text("AI 풀이 (Claude)")
+                } footer: {
+                    Text("Oxford Learner's 사전에 없는 단어·숙어를 들은 문장에 맞게 풀이합니다. 사전 결과 화면에서 ‘이 문장에서의 뜻 AI에게 묻기’에도 쓰입니다. 키가 없으면 사전 결과만 표시합니다.")
+                }
+
+                Section {
                     APIKeyEditor(key: .deepgram, placeholder: "Deepgram API 키 입력")
                 } header: {
                     Text("음성 인식 API 키")
                 } footer: {
-                    Text("API 키는 이 기기의 Keychain에 암호화되어 저장됩니다. Anthropic·OpenAI 키는 해당 기능과 함께 추가됩니다.")
+                    Text("API 키는 이 기기의 Keychain에 암호화되어 저장됩니다. OpenAI 키는 해당 기능과 함께 추가됩니다.")
                 }
 
                 Section {

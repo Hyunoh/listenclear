@@ -16,6 +16,9 @@ struct SessionDetailView: View {
     @State private var translations: [Int: String] = [:]
     @State private var translatingIDs: Set<Int> = []
     @State private var translationError: String?
+    /// 범위 선택(사전 조회) 모드
+    @State private var selectMode = false
+    @State private var lookup: LookupRequest?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,6 +34,18 @@ struct SessionDetailView: View {
                                 }
                             }
                             .disabled(!translatingIDs.isEmpty)
+                            Button {
+                                selectMode.toggle()
+                                if selectMode { player.pause() }
+                            } label: {
+                                Label(selectMode ? "범위 선택 끝" : "범위 선택 (사전 찾기)",
+                                      systemImage: selectMode ? "checkmark.circle.fill" : "text.magnifyingglass")
+                            }
+                            if selectMode {
+                                Text("단어를 누르면 사전에서 찾습니다. 여러 단어는 길게 누른 채 끌어서 고르세요.")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.lcAccent)
+                            }
                         }
                         if let translationError {
                             Text(translationError).font(.footnote).foregroundStyle(.red)
@@ -53,27 +68,37 @@ struct SessionDetailView: View {
                         }
                         ForEach(Array(rows.enumerated()), id: \.offset) { position, row in
                             let active = player.isActive(url: session.audioURL, position: position)
-                            SegmentCard(
-                                row: row,
-                                showReason: settings.showCommitReason,
-                                isCurrent: active,
-                                isPlaying: active && player.isPlaying,
-                                translation: settings.showTranslation ? translations[row.index] : nil
-                            )
-                            .contentShape(Rectangle())
-                            .onTapGesture { tap(position) }
-                            .contextMenu {
-                                Button {
-                                    settings.showTranslation = true
-                                    translate([row])
-                                } label: {
-                                    Label("이 문장 번역", systemImage: "character.book.closed.ko")
-                                }
-                                .disabled(translations[row.index] != nil)
-                                Button {
-                                    UIPasteboard.general.string = row.text
-                                } label: {
-                                    Label("원문 복사", systemImage: "doc.on.doc")
+                            let translation = settings.showTranslation ? translations[row.index] : nil
+                            Group {
+                                if selectMode {
+                                    SegmentCard(row: row, showReason: settings.showCommitReason, isCurrent: false, isPlaying: false,
+                                                translation: translation, highlighted: highlight(position)) { range in
+                                        select(range, row: row, position: position)
+                                    }
+                                } else {
+                                    SegmentCard(
+                                        row: row,
+                                        showReason: settings.showCommitReason,
+                                        isCurrent: active,
+                                        isPlaying: active && player.isPlaying,
+                                        translation: translation
+                                    )
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { tap(position) }
+                                    .contextMenu {
+                                        Button {
+                                            settings.showTranslation = true
+                                            translate([row])
+                                        } label: {
+                                            Label("이 문장 번역", systemImage: "character.book.closed.ko")
+                                        }
+                                        .disabled(translations[row.index] != nil)
+                                        Button {
+                                            UIPasteboard.general.string = row.text
+                                        } label: {
+                                            Label("원문 복사", systemImage: "doc.on.doc")
+                                        }
+                                    }
                                 }
                             }
                             .id(position)
@@ -109,6 +134,9 @@ struct SessionDetailView: View {
         }
         .onAppear(perform: load)
         .onDisappear { player.stop() }
+        .sheet(item: $lookup) { request in
+            DictionarySheet(request: request, dictionary: model.dictionary, notes: model.notes)
+        }
     }
 
     // MARK: - 위
@@ -176,6 +204,21 @@ struct SessionDetailView: View {
         }
     }
 
+    // MARK: - 사전 조회 (PRD F3)
+
+    private func highlight(_ position: Int) -> ClosedRange<Int>? {
+        guard let lookup, lookup.unitKey == "session-\(position)" else { return nil }
+        return lookup.range
+    }
+
+    private func select(_ range: ClosedRange<Int>, row: SegmentLogCSV.Row, position: Int) {
+        let words = SegmentCard.words(of: row)
+        guard range.upperBound < words.count else { return }
+        lookup = LookupRequest(unitKey: "session-\(position)", range: range,
+                               selection: words[range].joined(separator: " "),
+                               sentence: row.text, sessionID: session.id)
+    }
+
     private func tap(_ position: Int) {
         guard !isBusy else { return }
         player.tap(position: position)
@@ -189,6 +232,14 @@ private struct SegmentCard: View {
     let isCurrent: Bool
     let isPlaying: Bool
     var translation: String? = nil
+    /// 범위 선택 모드: 조회 중인 단어 범위
+    var highlighted: ClosedRange<Int>? = nil
+    /// 범위 선택 모드일 때만 값이 있다: 단어를 고르면 호출
+    var onSelectWords: ((ClosedRange<Int>) -> Void)? = nil
+
+    static func words(of row: SegmentLogCSV.Row) -> [String] {
+        row.text.split(separator: " ").map(String.init)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -211,9 +262,14 @@ private struct SegmentCard: View {
                         .foregroundStyle(reason.isForcedSplit ? Color.brown : Color.secondary)
                 }
             }
-            (Text(row.text) + Text(row.continues ? " …" : "").foregroundColor(.orange))
-                .font(.system(.title3, design: .serif))
-                .foregroundStyle(isCurrent ? Color.lcAccent : Color.primary)
+            if let onSelectWords {
+                SelectableWords(words: Self.words(of: row), highlighted: highlighted,
+                                trailing: row.continues ? "…" : nil, onSelect: onSelectWords)
+            } else {
+                (Text(row.text) + Text(row.continues ? " …" : "").foregroundColor(.orange))
+                    .font(.system(.title3, design: .serif))
+                    .foregroundStyle(isCurrent ? Color.lcAccent : Color.primary)
+            }
             if let translation {
                 Text(translation)
                     .font(.callout)

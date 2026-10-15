@@ -10,7 +10,10 @@ final class AppModel: ObservableObject {
     /// 문장 구간 재생 (기록 상세·녹음을 마친 실시간 화면에서 사용)
     let player = SegmentPlayer()
     /// 한국어 번역 (버튼을 눌렀을 때만, PRD F6)
-    let translator = TranslationService()
+    let translator: TranslationService
+    /// 사전 조회 (Oxford → AI 풀이, PRD F3)와 노트 (F3-1)
+    let dictionary: DictionaryService
+    let notes = NoteStore()
     private let router = EngineRouter()
     private let phoneMic = PhoneMicSource()
     private var policy = SegmentPolicy()
@@ -57,7 +60,13 @@ final class AppModel: ObservableObject {
 
     var segmentStats: SegmentStats { SegmentStats(units: units) }
 
+    /// 지금(또는 방금) 녹음한 세션 (노트에 ‘들었던 세션’으로 기록)
+    var currentSessionID: String? { sessionID }
+
     init() {
+        let translator = TranslationService()
+        self.translator = translator
+        dictionary = DictionaryService(translator: translator)
         KeychainStore.importBundledKeys()
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
         connectivity.onAudio = { [weak self] chunk, receivedAt in self?.receiveWatchChunk(chunk, receivedAt: receivedAt) }
@@ -88,6 +97,9 @@ final class AppModel: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+
+        let settings = self.settings
+        dictionary.claudeModel = { settings.claudeModel }
 
         // 지난번에 켜 두었던 Watch 대기 모드를 다시 켠다
         if settings.watchStandby { setStandby(true, remember: false) }

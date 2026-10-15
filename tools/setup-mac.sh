@@ -4,7 +4,7 @@
 # 한 번의 실행으로 다음을 자동으로 진행합니다.
 #   1. 개발 도구 확인 (Xcode, XcodeGen 자동 내려받기 — Homebrew 불필요)
 #   2. 서명 설정 (팀 ID 자동 탐지, 번들 ID 생성) → Config/Local.xcconfig
-#   3. Deepgram·DeepL API 키 설정 (Mac 키체인에 보관, 앱에 전달) → Config/Secrets.xcconfig
+#   3. Deepgram·DeepL·Anthropic API 키 설정 (Mac 키체인에 보관, 앱에 전달) → Config/Secrets.xcconfig
 #   4. Xcode 프로젝트 생성, 공용 로직 단위 테스트
 #   5. 연결된 iPhone·Apple Watch 탐지 → 빌드 → 설치 → iPhone 앱 실행
 #
@@ -13,6 +13,7 @@
 #   ./tools/setup-mac.sh --skip-tests  # 단위 테스트 생략
 #   ./tools/setup-mac.sh --reset-key   # Deepgram API 키 다시 입력
 #   ./tools/setup-mac.sh --reset-deepl # DeepL(번역) API 키 다시 입력
+#   ./tools/setup-mac.sh --reset-claude # Anthropic(AI 풀이) API 키 다시 입력
 #   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
 #   ./tools/setup-mac.sh --watch-only  # Apple Watch 앱만 다시 빌드·설치
 #
@@ -28,12 +29,13 @@ LOG="$BUILD_DIR/setup.log"
 mkdir -p "$BUILD_DIR"
 : > "$LOG"
 
-SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; BUILD_ONLY=0; WATCH_ONLY=0
+SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; RESET_CLAUDE=0; BUILD_ONLY=0; WATCH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
     --reset-key)  RESET_KEY=1 ;;
     --reset-deepl) RESET_DEEPL=1 ;;
+    --reset-claude) RESET_CLAUDE=1 ;;
     --build-only) BUILD_ONLY=1 ;;
     --watch-only) WATCH_ONLY=1; SKIP_TESTS=1 ;;
     *) echo "알 수 없는 옵션: $arg"; exit 2 ;;
@@ -42,6 +44,7 @@ done
 
 KEYCHAIN_SERVICE="listenclear.deepgram"
 DEEPL_KEYCHAIN_SERVICE="listenclear.deepl"
+CLAUDE_KEYCHAIN_SERVICE="listenclear.anthropic"
 
 step()  { printf "\n\033[1;34m▶ %s\033[0m\n" "$*"; }
 ok()    { printf "  \033[32m✓\033[0m %s\n" "$*"; }
@@ -148,7 +151,7 @@ LC_BUNDLE_ID = $BUNDLE_ID
 EOF
 
 # ────────────────────────────────────────────────
-step "3/6 API 키 (Deepgram 음성 인식 · DeepL 번역)"
+step "3/6 API 키 (Deepgram 음성 인식 · DeepL 번역 · Anthropic AI 풀이)"
 
 # Mac 키체인에서 키를 읽고, 없으면 입력받아 저장한다.
 #   ask_key <키체인 이름> <표시 이름> <다시 입력 여부> <발급 주소> <없을 때 안내>
@@ -170,6 +173,7 @@ ask_key() {
 }
 
 DEEPGRAM_KEY="$(ask_key "$KEYCHAIN_SERVICE" "Deepgram" "$RESET_KEY" "https://console.deepgram.com" "Apple 온디바이스 엔진만 사용합니다.")"
+CLAUDE_KEY="$(ask_key "$CLAUDE_KEYCHAIN_SERVICE" "Anthropic(AI 풀이)" "$RESET_CLAUDE" "https://console.anthropic.com/settings/keys" "사전 결과만 사용합니다. iPhone 설정 > AI 풀이에서 직접 입력할 수도 있습니다.")"
 DEEPL_KEY="$(ask_key "$DEEPL_KEYCHAIN_SERVICE" "DeepL(번역)" "$RESET_DEEPL" "https://www.deepl.com/your-account/keys" "번역 없이 진행합니다. iPhone 설정 > 번역에서 직접 입력할 수도 있습니다.")"
 
 SECRETS="$ROOT/Config/Secrets.xcconfig"
@@ -187,6 +191,13 @@ if [ -n "$DEEPL_KEY" ]; then
   ok "DeepL 키 확인 (••••${DEEPL_KEY: -4})"
 else
   warn "DeepL 키 없이 진행합니다. 나중에 --reset-deepl 로 추가할 수 있습니다."
+fi
+if [ -n "$CLAUDE_KEY" ]; then
+  [[ "$CLAUDE_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "Anthropic 키에 허용되지 않는 문자가 있습니다. --reset-claude 로 다시 입력해 주세요."
+  printf 'ANTHROPIC_API_KEY = %s\n' "$CLAUDE_KEY" >> "$SECRETS"
+  ok "Anthropic 키 확인 (••••${CLAUDE_KEY: -4})"
+else
+  warn "Anthropic 키 없이 진행합니다. 나중에 --reset-claude 로 추가할 수 있습니다."
 fi
 ok "앱 첫 실행 때 키가 iPhone 키체인에 자동 저장됩니다."
 
