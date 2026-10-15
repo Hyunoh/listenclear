@@ -8,8 +8,9 @@ build/
 .swiftpm/
 xcuserdata/
 
-# 개인 서명 설정
+# 개인 서명 설정·API 키 (tools/setup-mac.sh 가 생성)
 Config/Local.xcconfig
+Config/Secrets.xcconfig
 
 # XcodeGen이 생성하는 Info.plist
 iOS/Info.plist

@@ -44,6 +44,18 @@ enum KeychainStore {
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
+    /// tools/setup-mac.sh가 빌드에 넣어 준 API 키를 첫 실행 때 이 기기 Keychain으로 옮긴다.
+    /// (스크립트에서 키를 바꾸고 다시 설치하면 새 키로 갱신된다)
+    static func importBundledKeys() {
+        let bundled: [(infoKey: String, key: Key)] = [("LCDeepgramAPIKey", .deepgram)]
+        for item in bundled {
+            guard let value = Bundle.main.object(forInfoDictionaryKey: item.infoKey) as? String else { continue }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("$("), get(item.key) != trimmed else { continue }
+            set(trimmed, for: item.key)
+        }
+    }
+
     /// 화면 표시용: 마지막 4자리만
     static func masked(_ key: Key) -> String? {
         guard let value = get(key) else { return nil }

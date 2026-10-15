@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# ListenClear — Mac 자동 설치 스크립트
+#
+# 한 번의 실행으로 다음을 자동으로 진행합니다.
+#   1. 개발 도구 확인 (Xcode, XcodeGen 설치)
+#   2. 서명 설정 (팀 ID 자동 탐지, 번들 ID 생성) → Config/Local.xcconfig
+#   3. Deepgram API 키 설정 (Mac 키체인에 보관, 앱에 전달) → Config/Secrets.xcconfig
+#   4. Xcode 프로젝트 생성, 공용 로직 단위 테스트
+#   5. 연결된 iPhone·Apple Watch 탐지 → 빌드 → 설치 → iPhone 앱 실행
+#
+# 사용법:
+#   ./tools/setup-mac.sh               # 전체 진행
+#   ./tools/setup-mac.sh --skip-tests  # 단위 테스트 생략
+#   ./tools/setup-mac.sh --reset-key   # Deepgram API 키 다시 입력
+#   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
+#
+# 환경 변수로 자동 탐지 값을 덮어쓸 수 있습니다:
+#   TEAM_ID=ABCDE12345  BUNDLE_ID=com.me.listenclear  IPHONE_ID=<udid>  WATCH_ID=<udid>
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT" || exit 1
+BUILD_DIR="$ROOT/build"
+LOG="$BUILD_DIR/setup.log"
+mkdir -p "$BUILD_DIR"
+: > "$LOG"
+
+SKIP_TESTS=0; RESET_KEY=0; BUILD_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-tests) SKIP_TESTS=1 ;;
+    --reset-key)  RESET_KEY=1 ;;
+    --build-only) BUILD_ONLY=1 ;;
+    *) echo "알 수 없는 옵션: $arg"; exit 2 ;;
+  esac
+done
+
+KEYCHAIN_SERVICE="listenclear.deepgram"
+
+step()  { printf "\n\033[1;34m▶ %s\033[0m\n" "$*"; }
+ok()    { printf "  \033[32m✓\033[0m %s\n" "$*"; }
+warn()  { printf "  \033[33m!\033[0m %s\n" "$*"; }
+fail()  {
+  printf "\n\033[1;31m✗ %s\033[0m\n" "$*"
+  if [ -s "$LOG" ]; then
+    printf "\n--- 로그 마지막 40줄 (%s) ---\n" "$LOG"
+    tail -n 40 "$LOG"
+    printf -- "---\n이 내용을 Claude에게 그대로 보내 주시면 수정하겠습니다.\n"
+  fi
+  exit 1
+}
+run() { echo "\$ $*" >> "$LOG"; "$@" >> "$LOG" 2>&1; }
+
+# ────────────────────────────────────────────────
+step "1/6 개발 도구 확인"
+[ "$(uname)" = "Darwin" ] || fail "이 스크립트는 Mac에서만 실행할 수 있습니다."
+
+if ! xcode-select -p >/dev/null 2>&1 || ! xcodebuild -version >/dev/null 2>&1; then
+  fail "Xcode가 설치되어 있지 않거나 선택되지 않았습니다. App Store에서 Xcode를 설치한 뒤 'sudo xcode-select -s /Applications/Xcode.app' 을 실행해 주세요."
+fi
+XCODE_VERSION="$(xcodebuild -version | head -1 | awk '{print $2}')"
+XCODE_MAJOR="${XCODE_VERSION%%.*}"
+[ "${XCODE_MAJOR:-0}" -ge 26 ] || fail "Xcode 26 이상이 필요합니다 (현재 $XCODE_VERSION)."
+ok "Xcode $XCODE_VERSION"
+
+if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+  warn "Xcode 추가 구성요소 설치가 필요합니다. 관리자 암호를 물을 수 있습니다."
+  sudo xcodebuild -runFirstLaunch >> "$LOG" 2>&1 || fail "Xcode 추가 구성요소 설치에 실패했습니다."
+fi
+
+if ! command -v xcodegen >/dev/null 2>&1; then
+  if ! command -v brew >/dev/null 2>&1; then
+    fail "Homebrew가 필요합니다. https://brew.sh 의 설치 명령을 터미널에 붙여 넣어 설치한 뒤 이 스크립트를 다시 실행해 주세요."
+  fi
+  warn "XcodeGen 설치 중…"
+  run brew install xcodegen || fail "XcodeGen 설치에 실패했습니다."
+fi
+ok "XcodeGen $(xcodegen --version 2>/dev/null | tail -1)"
+
+# ────────────────────────────────────────────────
+step "2/6 서명 설정"
+LOCAL_XC="$ROOT/Config/Local.xcconfig"
+
+detect_team_id() {
+  # ① Xcode에 로그인한 계정의 팀 목록
+  local id
+  id="$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null \
+        | grep -o 'teamID = [A-Z0-9]\{10\}' | head -1 | awk '{print $3}')"
+  if [ -z "$id" ]; then
+    id="$(defaults read com.apple.dt.Xcode IDEProvisioningTeams 2>/dev/null \
+          | grep -o 'teamID = [A-Z0-9]\{10\}' | head -1 | awk '{print $3}')"
+  fi
+  # ② 키체인의 Apple Development 인증서 (OU = 팀 ID)
+  if [ -z "$id" ]; then
+    id="$(security find-certificate -c "Apple Development" -p 2>/dev/null \
+          | openssl x509 -noout -subject 2>/dev/null \
+          | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -1)"
+  fi
+  echo "$id"
+}
+
+existing_value() { [ -f "$LOCAL_XC" ] && sed -n "s/^$1 *= *//p" "$LOCAL_XC" | head -1; }
+
+TEAM_ID="${TEAM_ID:-$(existing_value DEVELOPMENT_TEAM)}"
+[ "$TEAM_ID" = "ABCDE12345" ] && TEAM_ID=""
+[ -n "$TEAM_ID" ] || TEAM_ID="$(detect_team_id)"
+if [ -z "$TEAM_ID" ]; then
+  warn "Xcode에 로그인된 Apple ID를 찾지 못했습니다."
+  echo "    Xcode를 열고 Xcode > Settings > Accounts 에서 + 를 눌러 Apple ID로 로그인해 주세요."
+  open -a Xcode 2>/dev/null || true
+  read -r -p "    로그인을 마쳤으면 Enter 를 누르세요… " _
+  TEAM_ID="$(detect_team_id)"
+fi
+if [ -z "$TEAM_ID" ]; then
+  read -r -p "    팀 ID(10자리)를 직접 입력해 주세요: " TEAM_ID
+fi
+[[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || fail "팀 ID 형식이 올바르지 않습니다: '$TEAM_ID'"
+ok "팀 ID $TEAM_ID"
+
+BUNDLE_ID="${BUNDLE_ID:-$(existing_value LC_BUNDLE_ID)}"
+[ "$BUNDLE_ID" = "com.yourname.listenclear" ] && BUNDLE_ID=""
+if [ -z "$BUNDLE_ID" ]; then
+  SAFE_USER="$(id -un | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
+  BUNDLE_ID="com.${SAFE_USER:-user}.listenclear"
+fi
+ok "번들 ID $BUNDLE_ID"
+
+cat > "$LOCAL_XC" <<EOF
+#include? "Secrets.xcconfig"
+// tools/setup-mac.sh 가 생성한 파일입니다 (Git에 올라가지 않음)
+DEVELOPMENT_TEAM = $TEAM_ID
+LC_BUNDLE_ID = $BUNDLE_ID
+EOF
+
+# ────────────────────────────────────────────────
+step "3/6 Deepgram API 키"
+[ "$RESET_KEY" = 1 ] && security delete-generic-password -s "$KEYCHAIN_SERVICE" >/dev/null 2>&1
+DEEPGRAM_KEY="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null || true)"
+if [ -z "$DEEPGRAM_KEY" ]; then
+  echo "    Deepgram API 키를 붙여 넣어 주세요 (입력 내용은 화면에 보이지 않습니다)."
+  echo "    키가 없으면 그냥 Enter → Apple 온디바이스 엔진만 사용합니다. (발급: https://console.deepgram.com)"
+  read -r -s -p "    키: " DEEPGRAM_KEY; echo
+  if [ -n "$DEEPGRAM_KEY" ]; then
+    security add-generic-password -U -a "$(id -un)" -s "$KEYCHAIN_SERVICE" -w "$DEEPGRAM_KEY" \
+      || warn "Mac 키체인 저장에 실패했습니다 (다음 실행 때 다시 묻습니다)."
+  fi
+fi
+if [ -n "$DEEPGRAM_KEY" ]; then
+  [[ "$DEEPGRAM_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || fail "API 키에 허용되지 않는 문자가 있습니다. --reset-key 로 다시 입력해 주세요."
+  printf '// 자동 생성 — Git에 올라가지 않음\nDEEPGRAM_API_KEY = %s\n' "$DEEPGRAM_KEY" > "$ROOT/Config/Secrets.xcconfig"
+  ok "키 확인 (••••${DEEPGRAM_KEY: -4}) — 앱 첫 실행 때 iPhone 키체인에 자동 저장됩니다."
+else
+  rm -f "$ROOT/Config/Secrets.xcconfig"
+  warn "키 없이 진행합니다. 나중에 --reset-key 로 추가할 수 있습니다."
+fi
+
+# ────────────────────────────────────────────────
+step "4/6 프로젝트 생성·단위 테스트"
+run xcodegen generate || fail "Xcode 프로젝트 생성에 실패했습니다."
+ok "ListenClear.xcodeproj 생성"
+if [ "$SKIP_TESTS" = 0 ]; then
+  (cd Packages/ListenCore && echo "\$ swift test" >> "$LOG" && swift test >> "$LOG" 2>&1) \
+    || fail "공용 로직 단위 테스트가 실패했습니다."
+  ok "단위 테스트 통과"
+else
+  warn "단위 테스트 생략"
+fi
+
+# ────────────────────────────────────────────────
+step "5/6 기기 확인"
+DEVICES_JSON="$BUILD_DIR/devices.json"
+IPHONE_ID="${IPHONE_ID:-}"; WATCH_ID="${WATCH_ID:-}"; IPHONE_NAME=""; WATCH_NAME=""
+if [ "$BUILD_ONLY" = 0 ] && [ -z "$IPHONE_ID$WATCH_ID" ]; then
+  run xcrun devicectl list devices --json-output "$DEVICES_JSON" || warn "기기 목록을 가져오지 못했습니다."
+  if [ -f "$DEVICES_JSON" ]; then
+    read -r IPHONE_ID IPHONE_NAME WATCH_ID WATCH_NAME < <(/usr/bin/python3 - "$DEVICES_JSON" <<'PY'
+import json, sys
+devices = json.load(open(sys.argv[1])).get("result", {}).get("devices", [])
+def pick(platform):
+    cands = [d for d in devices if d.get("hardwareProperties", {}).get("platform") == platform]
+    rank = {"connected": 0, "disconnected": 1}
+    cands.sort(key=lambda d: rank.get(d.get("connectionProperties", {}).get("tunnelState"), 2))
+    if not cands: return ("-", "-")
+    d = cands[0]
+    return (d["hardwareProperties"].get("udid", "-"), d.get("deviceProperties", {}).get("name", "-").replace(" ", "_"))
+i = pick("iOS"); w = pick("watchOS")
+print(i[0], i[1], w[0], w[1])
+PY
+)
+    [ "$IPHONE_ID" = "-" ] && IPHONE_ID=""
+    [ "$WATCH_ID" = "-" ] && WATCH_ID=""
+  fi
+fi
+if [ "$BUILD_ONLY" = 0 ]; then
+  if [ -z "$IPHONE_ID" ]; then
+    fail "iPhone을 찾지 못했습니다. USB로 연결하고 iPhone에서 '이 컴퓨터를 신뢰'를 누른 뒤, 설정 > 개인정보 보호 및 보안 > 개발자 모드를 켜고 다시 실행해 주세요."
+  fi
+  ok "iPhone: ${IPHONE_NAME//_/ } ($IPHONE_ID)"
+  if [ -n "$WATCH_ID" ]; then
+    ok "Apple Watch: ${WATCH_NAME//_/ } ($WATCH_ID)"
+  else
+    warn "Apple Watch를 찾지 못했습니다. iPhone 앱만 설치합니다 (Watch에서 개발자 모드를 켠 뒤 다시 실행하면 함께 설치됩니다)."
+  fi
+fi
+
+# ────────────────────────────────────────────────
+step "6/6 빌드·설치"
+XB=(xcodebuild -project ListenClear.xcodeproj -configuration Debug -derivedDataPath "$BUILD_DIR/DerivedData"
+    -allowProvisioningUpdates -allowProvisioningDeviceRegistration)
+
+if [ "$BUILD_ONLY" = 1 ]; then
+  run "${XB[@]}" -scheme ListenClear -destination 'generic/platform=iOS' build \
+    || fail "빌드에 실패했습니다."
+  ok "빌드 완료 (설치 생략)"
+  exit 0
+fi
+
+echo "    iPhone용 빌드 중… (처음에는 몇 분 걸립니다)"
+run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build \
+  || fail "iPhone 앱 빌드에 실패했습니다."
+APP="$BUILD_DIR/DerivedData/Build/Products/Debug-iphoneos/ListenClear.app"
+[ -d "$APP" ] || fail "빌드 결과물을 찾지 못했습니다: $APP"
+ok "iPhone 앱 빌드 완료"
+
+run xcrun devicectl device install app --device "$IPHONE_ID" "$APP" \
+  || fail "iPhone 설치에 실패했습니다. iPhone 잠금을 풀고 다시 실행해 주세요."
+ok "iPhone에 설치"
+
+if [ -n "$WATCH_ID" ]; then
+  echo "    Watch용 빌드 중…"
+  if run "${XB[@]}" -scheme ListenClearWatch -destination "platform=watchOS,id=$WATCH_ID" build; then
+    WATCH_APP="$BUILD_DIR/DerivedData/Build/Products/Debug-watchos/ListenClearWatch.app"
+    if run xcrun devicectl device install app --device "$WATCH_ID" "$WATCH_APP"; then
+      ok "Apple Watch에 설치"
+    else
+      warn "Watch 설치에 실패했습니다. Watch를 손목에 차고 잠금을 푼 뒤 다시 실행하거나, iPhone의 Watch 앱 > 사용 가능한 앱에서 설치해 주세요."
+    fi
+  else
+    warn "Watch 앱 빌드에 실패했습니다. 로그($LOG)를 Claude에게 보내 주세요."
+  fi
+fi
+
+if run xcrun devicectl device process launch --device "$IPHONE_ID" "$BUNDLE_ID"; then
+  ok "iPhone에서 앱 실행"
+else
+  warn "앱을 자동으로 실행하지 못했습니다. 아래 '처음 한 번만' 항목을 확인해 주세요."
+fi
+
+cat <<EOF
+
+────────────────────────────────────────
+설치가 끝났습니다.
+
+처음 한 번만 iPhone에서 해 주세요:
+  • 앱이 열리지 않으면: 설정 > 일반 > VPN 및 기기 관리 > 내 Apple ID > 신뢰
+  • 마이크·음성 인식 권한 요청이 나오면 '허용'
+
+무료 계정은 7일 후 앱이 만료됩니다. 그때 이 스크립트를 다시 실행하면 데이터를 유지한 채 재설치됩니다.
+로그: $LOG
+────────────────────────────────────────
+EOF

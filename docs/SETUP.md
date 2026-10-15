@@ -10,53 +10,70 @@ Phase 0의 목적은 **가장 불확실한 기술 요소를 실제 기기에서 
 
 ---
 
-## 1. 준비물
+## 1. 자동 설치 (권장)
 
-| 항목 | 내용 |
-|---|---|
-| Mac | Xcode 26 이상 설치 |
-| Apple 계정 | 무료 Apple ID로 가능 (Xcode > Settings > Accounts에 로그인) |
-| 도구 | Homebrew, XcodeGen (`brew install xcodegen`) |
-| 기기 | iPhone (iOS 26 이상), Apple Watch (watchOS 10 이상) |
-| Deepgram 키 | https://console.deepgram.com 가입 → API Keys → Create Key (가입 시 무료 크레딧 제공) |
-
-## 2. 프로젝트 만들기
+Mac 터미널에서 아래 명령을 실행하면 **빌드부터 iPhone·Apple Watch 설치, API 키 설정까지 자동으로** 진행됩니다.
 
 ```bash
-cd ListenClear
-cp Config/Local.xcconfig.example Config/Local.xcconfig
-# Local.xcconfig 를 열어 DEVELOPMENT_TEAM, LC_BUNDLE_ID 를 채운다
+git clone https://github.com/Hyunoh/listenclear.git
+cd listenclear
+./tools/setup-mac.sh
+```
+
+스크립트가 자동으로 하는 일:
+1. **개발 도구 확인**: Xcode 버전을 확인하고, XcodeGen이 없으면 설치합니다.
+2. **서명 설정**: Xcode에 로그인한 Apple ID에서 팀 ID를 찾고, 번들 ID를 만들어 `Config/Local.xcconfig`를 생성합니다.
+3. **Deepgram API 키**: 처음 한 번만 붙여 넣으면 Mac 키체인에 보관합니다. 앱은 첫 실행 때 이 키를 iPhone 키체인에 자동 저장하므로, iPhone에서 따로 입력할 필요가 없습니다.
+4. **프로젝트 생성·테스트**: Xcode 프로젝트를 만들고 공용 로직 단위 테스트를 실행합니다.
+5. **빌드·설치**: 연결된 iPhone·Apple Watch를 찾아 빌드·설치하고, iPhone에서 앱을 실행합니다.
+
+옵션:
+
+| 명령 | 용도 |
+|---|---|
+| `./tools/setup-mac.sh --reset-key` | Deepgram 키를 바꿀 때 |
+| `./tools/setup-mac.sh --skip-tests` | 단위 테스트를 건너뛰고 빠르게 재설치할 때 |
+| `./tools/setup-mac.sh --build-only` | 기기 없이 빌드만 확인할 때 |
+
+코드가 수정되면 `git pull` 후 스크립트를 다시 실행하면 됩니다. 7일 만료 시 재설치도 같은 방법입니다(데이터 유지).
+
+실패하면 스크립트가 원인과 로그 마지막 부분을 보여 줍니다. 그 내용을 Claude에게 그대로 보내 주세요.
+
+### 처음 한 번만 직접 해야 하는 일 (Apple 정책상 자동화 불가)
+
+| 순서 | 할 일 | 위치 |
+|---|---|---|
+| 1 | Xcode 설치 (App Store), Homebrew 설치 (https://brew.sh) | Mac |
+| 2 | Xcode > Settings > Accounts 에서 Apple ID 로그인 | Mac |
+| 3 | iPhone을 USB로 연결 → "이 컴퓨터를 신뢰" | iPhone |
+| 4 | 설정 > 개인정보 보호 및 보안 > 개발자 모드 켜기 → 재시동 | iPhone |
+| 5 | (Xcode가 Watch를 인식한 뒤) 설정 > 개인정보 보호 및 보안 > 개발자 모드 켜기 | Apple Watch |
+| 6 | 첫 실행 시: 설정 > 일반 > VPN 및 기기 관리 > 내 Apple ID 신뢰 | iPhone |
+| 7 | 마이크·음성 인식 권한 "허용" | iPhone, Watch |
+| 8 | Deepgram 가입 후 API 키 발급 (https://console.deepgram.com) | 웹 |
+
+### Mac에서 Claude Code를 쓰면 더 자동화됩니다
+
+이 저장소 폴더에서 Mac용 Claude Code(터미널의 `claude`)를 실행하면, Claude가 Mac에서 직접 스크립트를 실행합니다. 빌드 오류가 나면 코드를 고치고 다시 설치하는 과정까지 반복할 수 있습니다. 작업 지침은 저장소의 `CLAUDE.md`에 들어 있습니다.
+
+## 2. 수동 설치 (자동 설치가 안 될 때)
+
+```bash
+cp Config/Local.xcconfig.example Config/Local.xcconfig   # DEVELOPMENT_TEAM, LC_BUNDLE_ID 입력
 xcodegen generate
 open ListenClear.xcodeproj
 ```
+1. Xcode에서 scheme **ListenClear**와 내 iPhone을 선택하고 ▶ 실행합니다.
+2. scheme **ListenClearWatch**와 내 Watch를 선택하고 ▶ 실행합니다.
+3. Deepgram 키는 iPhone 앱 > 설정 탭에서 입력합니다.
 
-- **DEVELOPMENT_TEAM 찾는 법**: Xcode > Settings > Accounts에서 Apple ID를 선택하면 "(Personal Team)" 항목이 보입니다. 프로젝트를 한 번 열고 Signing & Capabilities에서 Team을 고르면, Build Settings의 `DEVELOPMENT_TEAM`에 10자리 ID가 표시됩니다.
-- **LC_BUNDLE_ID**: 다른 사람과 겹치지 않는 값으로 정합니다. 예) `com.hyunohkim.listenclear`
-- 앱 이름(가칭)을 바꾸려면 `project.yml`의 `APP_DISPLAY_NAME` 한 줄만 바꾸고 `xcodegen generate`를 다시 실행합니다.
-
-## 3. 공용 로직 테스트 (선택, 권장)
-
-발화 구분 규칙(SegmentPolicy), 오디오 청크 형식, 메시지 형식, 통계·CSV를 검증하는 단위 테스트입니다.
+## 3. 공용 로직 테스트만 따로 실행
 
 ```bash
-cd Packages/ListenCore
-swift test
+cd Packages/ListenCore && swift test
 ```
 
-## 4. 기기에 설치
-
-1. **개발자 모드 켜기**
-   - iPhone: 설정 > 개인정보 보호 및 보안 > 개발자 모드 → 켬 → 재시동
-   - Watch: iPhone을 Mac에 연결한 상태에서 Xcode가 Watch를 인식하면, Watch의 설정 > 개인정보 보호 및 보안 > 개발자 모드 → 켬
-2. iPhone을 USB로 Mac에 연결합니다. Xcode 상단에서 scheme **ListenClear**와 내 iPhone을 선택하고 ▶ 실행합니다.
-3. 처음 실행하면 iPhone에서 "신뢰하지 않는 개발자" 안내가 나옵니다. 설정 > 일반 > VPN 및 기기 관리에서 내 Apple ID를 신뢰합니다.
-4. **Watch 앱 설치**: scheme을 **ListenClearWatch**로 바꾸고, 대상 기기로 Watch를 선택한 뒤 ▶ 실행합니다. 또는 iPhone의 Watch 앱 > 사용 가능한 앱에서 설치합니다.
-5. iPhone 앱 > 설정 탭에서 **Deepgram API 키**를 입력하고 저장합니다.
-6. 마이크·음성 인식 권한 요청이 나오면 허용합니다.
-
-> 무료 계정으로 설치한 앱은 **7일 후 실행되지 않습니다.** 그때는 Xcode에서 ▶ 실행을 다시 하면 데이터가 유지된 채 재설치됩니다. 만료 알림과 Mac 자동 재설치는 이후 단계에서 추가합니다.
-
-## 5. Phase 0 검증 항목
+## 4. Phase 0 검증 항목
 
 각 항목을 시험한 뒤 결과(된다/안 된다, 표시된 수치)를 알려 주세요. iPhone 실시간 화면 아래의 **진단** 영역에 수치가 표시되고, 녹음을 정지하면 **발화 단위 로그 CSV**를 내보낼 수 있습니다.
 
@@ -73,7 +90,7 @@ swift test
 | 9 | 30분 연속 녹음 | Watch·iPhone 배터리 감소량(%) |
 | 10 | 실제 대화(카페·상점 등) 1회 | 실사용 체감, 불편한 점 |
 
-## 6. 알려진 위험과 대응 (Phase 0에서 확인)
+## 5. 알려진 위험과 대응 (Phase 0에서 확인)
 
 - **Watch 손목을 내리면 녹음 중단** → 다음 대안을 차례로 적용합니다: 확장 실행 세션(`WKExtendedRuntimeSession`), 운동 세션(`HKWorkoutSession`).
 - **Watch 마이크 입력 API(AVAudioEngine) 문제** → 녹음 파일 방식으로 바꿉니다.

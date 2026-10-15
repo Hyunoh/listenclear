@@ -42,6 +42,7 @@ final class AppModel: ObservableObject {
     var segmentStats: SegmentStats { SegmentStats(units: units) }
 
     init() {
+        KeychainStore.importBundledKeys()
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
         connectivity.onAudio = { [weak self] chunk, receivedAt in self?.receiveWatchChunk(chunk, receivedAt: receivedAt) }
         connectivity.onReachabilityChange = { [weak self] reachable in
