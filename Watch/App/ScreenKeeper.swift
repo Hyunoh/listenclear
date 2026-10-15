@@ -10,6 +10,8 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate {
     private var session: WKExtendedRuntimeSession?
     /// 세션이 끝나거나 시작하지 못했을 때 안내할 문구
     var onNotice: ((String) -> Void)?
+    /// 진단 기록용 사건 (임의 스레드에서 호출될 수 있음)
+    var onEvent: ((String) -> Void)?
 
     func begin() {
         if let session, session.state == .running || session.state == .scheduled { return }
@@ -26,7 +28,9 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate {
 
     // MARK: - WKExtendedRuntimeSessionDelegate
 
-    func extendedRuntimeSessionDidStart(_ extendedRuntimeSession: WKExtendedRuntimeSession) {}
+    func extendedRuntimeSessionDidStart(_ extendedRuntimeSession: WKExtendedRuntimeSession) {
+        onEvent?("화면 유지 세션 시작")
+    }
 
     func extendedRuntimeSessionWillExpire(_ extendedRuntimeSession: WKExtendedRuntimeSession) {
         onNotice?("화면 유지 시간(1시간)이 곧 끝납니다. 계속하려면 녹음을 다시 시작해 주세요.")
@@ -36,6 +40,7 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate {
                                 didInvalidateWith reason: WKExtendedRuntimeSessionInvalidationReason,
                                 error: Error?) {
         if extendedRuntimeSession === session { session = nil }
+        onEvent?("화면 유지 세션 종료 (이유 코드 \(reason.rawValue))")
         if let error {
             onNotice?("화면 유지 기능을 사용할 수 없습니다: \(error.localizedDescription)")
         }

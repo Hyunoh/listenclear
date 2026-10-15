@@ -2,8 +2,8 @@ import SwiftUI
 import ListenCore
 
 /// Watch 화면: 받아쓴 영어(written English)를 최대한 많이 보여 준다.
-/// - 상단 행(시계와 같은 줄): 왼쪽 = 녹음 시간·지연, 오른쪽 = 인식 엔진 전환 버튼
-/// - 하단: 작은 녹음/정지 버튼
+/// - 상단 행(시계와 같은 줄): 왼쪽 = 번역 버튼, 오른쪽 = 인식 엔진 전환 버튼
+/// - 하단: 녹음 시간 + 작은 녹음/정지 버튼
 struct RecordView: View {
     @EnvironmentObject private var model: WatchModel
 
@@ -11,10 +11,10 @@ struct RecordView: View {
         NavigationStack {
             transcript
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { statusBadge }
+                    ToolbarItem(placement: .topBarLeading) { translateButton }
                     ToolbarItem(placement: .topBarTrailing) { engineButton }
                     ToolbarItemGroup(placement: .bottomBar) {
-                        Spacer()
+                        elapsed
                         recordButton
                         Spacer()
                     }
@@ -24,26 +24,11 @@ struct RecordView: View {
 
     // MARK: - 상단 행
 
-    private var statusBadge: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 3) {
-                Circle()
-                    .fill(model.isRecording ? Color.red : Color.gray)
-                    .frame(width: 6, height: 6)
-                if let startedAt = model.startedAt {
-                    Text(startedAt, style: .timer)
-                } else {
-                    Text(model.phoneReachable ? "대기" : "연결 안 됨")
-                }
-            }
-            .font(.system(size: 12, weight: .semibold).monospacedDigit())
-            if let p50 = model.endToEnd.p50 {
-                Text("\(Int(p50))ms")
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+    private var translateButton: some View {
+        Button(action: model.translateTapped) {
+            Text("번역").font(.system(size: 12, weight: .bold))
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityLabel("한국어 번역 보기")
     }
 
     private var engineButton: some View {
@@ -54,7 +39,23 @@ struct RecordView: View {
         .accessibilityLabel("인식 엔진 전환, 현재 \(model.engine.label)")
     }
 
-    // MARK: - 하단 버튼
+    // MARK: - 하단
+
+    /// 녹음 중일 때만 녹음 시간을 표시한다
+    private var elapsed: some View {
+        Group {
+            if let startedAt = model.startedAt {
+                HStack(spacing: 3) {
+                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                    Text(startedAt, style: .timer)
+                }
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+            } else {
+                Color.clear.frame(width: 1, height: 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     private var recordButton: some View {
         Button(action: model.toggleRecording) {
@@ -79,11 +80,6 @@ struct RecordView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }
-                    if !model.isRecording && !model.linkStatus.isEmpty {
-                        Text(model.linkStatus)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
                     ForEach(model.units) { unit in
                         Text(unit.text + (unit.continues ? " …" : ""))
                             .font(.system(size: 16))
@@ -94,6 +90,17 @@ struct RecordView: View {
                             .font(.system(size: 16))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !model.isRecording && !model.eventLog.isEmpty {
+                        // 진단 기록: 녹음이 끊긴 원인을 확인하기 위한 최근 사건
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("최근 기록").font(.system(size: 10, weight: .semibold))
+                            ForEach(Array(model.eventLog.suffix(6).enumerated()), id: \.offset) { _, line in
+                                Text(line).font(.system(size: 9).monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 6)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
