@@ -90,7 +90,7 @@ struct SessionDetailView: View {
                     withAnimation { proxy.scrollTo(playing.positions.lowerBound, anchor: .center) }
                 }
             }
-            PlaybackControls(player: player, url: session.audioURL, disabled: rows.isEmpty || isBusy)
+            PlaybackControls(player: player, url: session.audioURL, disabled: rows.isEmpty || isBusy, compact: true)
         }
         .navigationTitle(session.timeLabel)
         .navigationBarTitleDisplayMode(.inline)

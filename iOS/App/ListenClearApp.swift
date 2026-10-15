@@ -24,12 +24,14 @@ struct RootView: View {
     @State private var tab: AppTab = .live
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                CompactTabBar(selection: $tab)
-            }
-            .tint(.lcAccent)
+        // 탭 막대를 화면 내용 아래에 따로 쌓는다. (safeAreaInset으로 붙이면 기록 상세처럼
+        // 다른 화면으로 들어간 뒤 아래쪽 재생 막대가 탭 막대에 가려지는 경우가 있었다)
+        VStack(spacing: 0) {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            CompactTabBar(selection: $tab)
+        }
+        .tint(.lcAccent)
     }
 
     @ViewBuilder
@@ -109,7 +111,7 @@ struct CompactTabBar: View {
             }
         }
         .padding(.horizontal, 4)
-        .background(.bar)
+        .background(.bar, ignoresSafeAreaEdges: .bottom)
         .overlay(alignment: .top) { Divider() }
     }
 }
