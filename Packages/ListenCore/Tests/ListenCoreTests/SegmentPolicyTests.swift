@@ -164,12 +164,12 @@ final class SegmentPolicyTests: XCTestCase {
         let policy = SegmentPolicy(config: .balanced)
         let ws = (0..<18).map { TimedWord(text: "word\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.27) }
         policy.setInterim(ws)
-        // now = 5.47 → 끝난 지 0.8초가 지난(end ≤ 4.67) interim 단어 15개만 확정 대상
+        // now = 5.47 → 끝난 지 0.5초가 지난(end ≤ 4.97) interim 단어 16개만 확정 대상
         let units = policy.evaluate(now: ws.last!.end + 0.1, silentSince: nil)
         XCTAssertEqual(units.count, 1)
-        XCTAssertEqual(units[0].words.count, 15)
+        XCTAssertEqual(units[0].words.count, 16)
         XCTAssertTrue(units[0].continues)
-        XCTAssertEqual(policy.openWords.count, 3)
+        XCTAssertEqual(policy.openWords.count, 2)
     }
 
     func testSplitAtSentenceEndHasNoContinuationMark() {
@@ -202,11 +202,16 @@ final class SegmentPolicyTests: XCTestCase {
         XCTAssertTrue(policy.evaluate(now: ws.last!.end + 0.1, silentSince: nil).isEmpty)
     }
 
-    func testSentenceEndInInterimIsNotCommittedEarly() {
+    func testSentenceEndInFreshInterimWaitsUntilAged() {
         let policy = SegmentPolicy(config: .balanced)
-        let ws = words("Any pastries with that? The almond")
-        policy.setInterim(ws)   // 엔진이 아직 바꿀 수 있는 단어는 조기 확정하지 않는다
-        XCTAssertTrue(policy.evaluate(now: ws.last!.end, silentSince: nil).isEmpty)
+        // 빠르게 말함(단어당 0.1초): 엔진 미확정 단어는 끝난 지 0.5초가 지나야 문장 끝으로 쓴다
+        let ws = words("Any pastries with that? The almond", step: 0.1)
+        policy.setInterim(ws)
+        let sentenceEnd = ws[3].end
+        XCTAssertTrue(policy.evaluate(now: ws.last!.end, silentSince: nil).isEmpty, "막 나온 interim 단어는 바뀔 수 있다")
+        let units = policy.evaluate(now: sentenceEnd + 0.55, silentSince: nil)
+        XCTAssertEqual(units.first?.text, "Any pastries with that?")
+        XCTAssertEqual(units.first?.reason, .punctuation)
     }
 
     func testOneWordSentenceMergesWithFollowingSentence() {

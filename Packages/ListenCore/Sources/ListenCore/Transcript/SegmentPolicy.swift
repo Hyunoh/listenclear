@@ -60,8 +60,10 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
     public var soloPauseSec: Double = 1.5
     /// 쉼이 감지됐지만 엔진이 아직 단어를 확정하지 않았을 때 기다리는 최대 시간
     public var engineFinalWaitSec: Double = 0.4
-    /// 강제 분할 시, 엔진 미확정(interim) 단어가 이 시간 이상 지났으면 확정된 것으로 본다
-    public var interimAgeSec: Double = 0.8
+    /// 엔진이 아직 확정하지 않은(interim) 단어라도 끝난 지 이 시간이 지났으면 바뀔 가능성이 낮다고 보고
+    /// 문장 끝·쉼표·강제 분할 판단에 사용한다. 쉼 없이 말하면 엔진이 단어 확정을 몇 초씩 미루기 때문이다
+    /// (2026-10-14 실측: 강제 분할 24개 중 11개가 이미 문장이 끝난 자리였음).
+    public var interimAgeSec: Double = 0.5
     /// 강제 분할 위치가 단위 앞쪽 이 비율 이내이면 무시한다
     public var minSplitFraction: Double = 0.3
     /// 문장이 끝나고(. ? !) 다음 말이 이미 이어졌으면 쉼을 기다리지 않고 바로 확정한다
@@ -222,7 +224,7 @@ public final class SegmentPolicy {
             return commit(count: all.count, reason: .pause, continues: false, now: now, speechEnd: last.end)
         }
         // ③ 문장 끝·긴 절의 쉼표: 엔진이 확정한 단어 뒤로 다음 말이 이미 이어졌으면 바로 확정
-        if let boundary = earlyBoundary(all: all) {
+        if let boundary = earlyBoundary(all: all, now: now) {
             let (n, reason) = boundary
             return commit(count: n, reason: reason, continues: reason == .clause,
                           now: now, speechEnd: all[n - 1].end)
@@ -240,11 +242,12 @@ public final class SegmentPolicy {
                       continues: !all[n - 1].endsSentence, now: now, speechEnd: all[n - 1].end)
     }
 
-    /// 엔진이 확정한(stable) 단어 중 가장 앞쪽의 "문장 끝" 또는 "긴 절의 쉼표"로, 뒤에 다음 단어가 이어진 위치.
+    /// 엔진이 확정한 단어(+ 충분히 지난 interim 단어) 중 가장 앞쪽의 "문장 끝" 또는 "긴 절의 쉼표"로, 뒤에 다음 단어가 이어진 위치.
     /// 반환값: (앞 단위에 넣을 단어 수, 확정 이유)
-    func earlyBoundary(all: [TimedWord]) -> (Int, CommitReason)? {
+    func earlyBoundary(all: [TimedWord], now: Double) -> (Int, CommitReason)? {
         let c = config
-        for i in stable.indices where i + 1 < all.count {
+        let agedInterim = interim.prefix { $0.end <= now - c.interimAgeSec }.count
+        for i in 0..<(stable.count + agedInterim) where i + 1 < all.count {
             let count = i + 1
             if c.commitOnSentenceEnd, all[i].endsSentence, count >= c.minWords {
                 return (count, .punctuation)
