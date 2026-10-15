@@ -17,32 +17,100 @@ extension Color {
     static let lcAccent = Color(red: 0x24 / 255, green: 0x57 / 255, blue: 0xD6 / 255)
 }
 
-/// 화면 설계(시뮬레이션) 구성: 실시간 · 기록 · 노트 · 퀴즈 · 설정
+/// 화면 구성: 실시간 · 기록 · 노트 · 퀴즈 · 설정
+/// 기본 탭 막대(TabView)는 높이를 줄일 수 없어, 받아쓴 글을 넓게 보이도록 높이가 낮은 탭 막대를 직접 그린다.
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var tab: AppTab = .live
 
     var body: some View {
-        TabView {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                CompactTabBar(selection: $tab)
+            }
+            .tint(.lcAccent)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch tab {
+        case .live:
             LiveTranscriptView(settings: model.settings, player: model.player)
-                .tabItem { Label("실시간", systemImage: "waveform") }
+        case .sessions:
             SessionsView()
-                .tabItem { Label("기록", systemImage: "clock.arrow.circlepath") }
+        case .notes:
             ComingSoonView(
                 title: "노트",
                 systemImage: "book.closed",
                 message: "사전에서 ‘저장’한 단어·표현이 날짜별로 모이는 곳입니다.\n사전 조회와 함께 Phase 3에서 제공됩니다."
             )
-            .tabItem { Label("노트", systemImage: "book.closed") }
+        case .quiz:
             ComingSoonView(
                 title: "퀴즈",
                 systemImage: "checklist",
                 message: "노트에 저장한 표현을 20개씩 묶어 뜻·동의어·반의어 4지선다로 복습합니다.\nPhase 3에서 제공됩니다."
             )
-            .tabItem { Label("퀴즈", systemImage: "checklist") }
+        case .settings:
             SettingsView(settings: model.settings)
-                .tabItem { Label("설정", systemImage: "gearshape") }
         }
-        .tint(.lcAccent)
+    }
+}
+
+enum AppTab: CaseIterable {
+    case live, sessions, notes, quiz, settings
+
+    var title: String {
+        switch self {
+        case .live: return "실시간"
+        case .sessions: return "기록"
+        case .notes: return "노트"
+        case .quiz: return "퀴즈"
+        case .settings: return "설정"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .live: return "waveform"
+        case .sessions: return "clock.arrow.circlepath"
+        case .notes: return "book.closed"
+        case .quiz: return "checklist"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+/// 높이가 낮은 탭 막대 (아이콘 + 작은 글씨, 다시 듣기 막대와 비슷한 크기)
+struct CompactTabBar: View {
+    @Binding var selection: AppTab
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                Button {
+                    selection = tab
+                } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(height: 18)
+                        Text(tab.title)
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                    .foregroundStyle(selection == tab ? Color.lcAccent : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selection == tab ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 4)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
