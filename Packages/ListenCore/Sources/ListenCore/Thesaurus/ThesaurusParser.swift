@@ -45,9 +45,24 @@ public enum ThesaurusParser {
     // MARK: - 1) 페이지 데이터(JSON)
 
     static func fromJSON(_ page: Substring, query: String) -> ThesaurusResult? {
+        // Next.js 페이지는 데이터를 문자열 안에 한 번 더 감싸(\"synonyms\":[…]) 넣기도 하므로 풀어서도 찾는다
+        let unescaped = Substring(String(page).replacingOccurrences(of: "\\\"", with: "\""))
         let synonyms = terms(inArraysNamed: "synonyms", in: page, query: query)
+            + (page.contains("\\\"synonyms\\\"") ? terms(inArraysNamed: "synonyms", in: unescaped, query: query) : [])
         let antonyms = terms(inArraysNamed: "antonyms", in: page, query: query)
-        let result = ThesaurusResult(word: query, synonyms: synonyms, antonyms: antonyms)
+            + (page.contains("\\\"antonyms\\\"") ? terms(inArraysNamed: "antonyms", in: unescaped, query: query) : [])
+        let result = ThesaurusResult(word: query, synonyms: clean(synonyms, query: query), antonyms: clean(antonyms, query: query))
+        return result.isEmpty ? nil : result
+    }
+
+    // MARK: - 3) 웹 화면에서 읽은 결과
+
+    /// 앱 안의 웹 화면(Safari와 같은 엔진)이 페이지를 그린 뒤 읽어 온 결과 `{"synonyms":[…],"antonyms":[…]}`
+    public static func fromWebResult(_ json: String, query: String, pageURL: URL? = nil) -> ThesaurusResult? {
+        struct Raw: Decodable { var synonyms: [String]?; var antonyms: [String]? }
+        guard let data = json.data(using: .utf8), let raw = try? JSONDecoder().decode(Raw.self, from: data) else { return nil }
+        let result = ThesaurusResult(word: query, synonyms: clean(raw.synonyms ?? [], query: query),
+                                     antonyms: clean(raw.antonyms ?? [], query: query), pageURL: pageURL)
         return result.isEmpty ? nil : result
     }
 

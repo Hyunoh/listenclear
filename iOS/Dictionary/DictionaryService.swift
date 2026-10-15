@@ -72,11 +72,17 @@ final class DictionaryService {
         guard !key.isEmpty else { return nil }
         if let cached = thesaurusCache[key] { return cached }
         let url = ThesaurusParser.searchURL(key)
-        guard let fetched = try? await session.data(from: url),
-              (fetched.1 as? HTTPURLResponse)?.statusCode == 200,
-              let html = String(data: fetched.0, encoding: .utf8),
-              let result = ThesaurusParser.parse(html: html, query: key, pageURL: url) else { return nil }
-        thesaurusCache[key] = result
+        // ① 페이지 원본에서 바로 읽기 (빠름) → ② 안 되면 웹 화면으로 실제로 열어서 읽기
+        var result: ThesaurusResult?
+        if let fetched = try? await session.data(from: url),
+           (fetched.1 as? HTTPURLResponse)?.statusCode == 200,
+           let html = String(data: fetched.0, encoding: .utf8) {
+            result = ThesaurusParser.parse(html: html, query: key, pageURL: url)
+        }
+        if result == nil {
+            result = await ThesaurusWebFetcher.shared.fetch(key)
+        }
+        if let result { thesaurusCache[key] = result }
         return result
     }
 

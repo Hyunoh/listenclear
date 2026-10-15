@@ -34,6 +34,23 @@ final class ThesaurusTests: XCTestCase {
         XCTAssertEqual(r.antonyms, ["small"])
     }
 
+    func testParseEscapedNextJSData() throws {
+        // self.__next_f.push([1,"…{\"synonyms\":[{\"term\":\"function\"},{\"term\":\"use\"}],\"antonyms\":[{\"term\":\"misuse\"}]}…"])
+        let html = #"<script>self.__next_f.push([1,"{"synonyms":[{"term":"function"},{"term":"use"}],"antonyms":[{"term":"misuse"}]}"])</script>"#
+        let r = try XCTUnwrap(ThesaurusParser.parse(html: html, query: "application"))
+        XCTAssertEqual(r.synonyms, ["function", "use"])
+        XCTAssertEqual(r.antonyms, ["misuse"])
+    }
+
+    func testWebResult() throws {
+        let r = try XCTUnwrap(ThesaurusParser.fromWebResult(#"{"synonyms":["function","use","function","application"],"antonyms":["misuse"]}"#,
+                                                            query: "application"))
+        XCTAssertEqual(r.synonyms, ["function", "use"])
+        XCTAssertEqual(r.antonyms, ["misuse"])
+        XCTAssertNil(ThesaurusParser.fromWebResult(#"{"synonyms":[],"antonyms":[]}"#, query: "x"))
+        XCTAssertNil(ThesaurusParser.fromWebResult("not json", query: "x"))
+    }
+
     func testNoResult() {
         XCTAssertNil(ThesaurusParser.parse(html: "<html><body><h1>No results found</h1></body></html>", query: "xyzzy"))
     }
