@@ -21,7 +21,7 @@ cd listenclear
 ```
 
 스크립트가 자동으로 하는 일:
-1. **개발 도구 확인**: Xcode 버전을 확인하고, XcodeGen이 없으면 설치합니다.
+1. **개발 도구 확인**: Xcode 버전을 확인하고, 프로젝트 생성 도구(XcodeGen)가 없으면 자동으로 내려받습니다. Homebrew는 필요하지 않습니다(Intel Mac 포함).
 2. **서명 설정**: Xcode에 로그인한 Apple ID에서 팀 ID를 찾고, 번들 ID를 만들어 `Config/Local.xcconfig`를 생성합니다.
 3. **Deepgram API 키**: 처음 한 번만 붙여 넣으면 Mac 키체인에 보관합니다. 앱은 첫 실행 때 이 키를 iPhone 키체인에 자동 저장하므로, iPhone에서 따로 입력할 필요가 없습니다.
 4. **프로젝트 생성·테스트**: Xcode 프로젝트를 만들고 공용 로직 단위 테스트를 실행합니다.
@@ -43,7 +43,8 @@ cd listenclear
 
 | 순서 | 할 일 | 위치 |
 |---|---|---|
-| 1 | Xcode 설치 (App Store), Homebrew 설치 (https://brew.sh) | Mac |
+| 1 | Xcode 설치 (App Store) | Mac |
+| 1-1 | GitHub 접근 토큰 발급 (아래 ‘GitHub 로그인’ 참고) — 비공개 저장소를 내려받을 때 비밀번호 대신 사용 | 웹 |
 | 2 | Xcode > Settings > Accounts 에서 Apple ID 로그인 | Mac |
 | 3 | iPhone을 USB로 연결 → "이 컴퓨터를 신뢰" | iPhone |
 | 4 | 설정 > 개인정보 보호 및 보안 > 개발자 모드 켜기 → 재시동 | iPhone |
@@ -51,6 +52,21 @@ cd listenclear
 | 6 | 첫 실행 시: 설정 > 일반 > VPN 및 기기 관리 > 내 Apple ID 신뢰 | iPhone |
 | 7 | 마이크·음성 인식 권한 "허용" | iPhone, Watch |
 | 8 | Deepgram 가입 후 API 키 발급 (https://console.deepgram.com) | 웹 |
+
+### GitHub 로그인 (비공개 저장소 내려받기)
+
+GitHub는 터미널에서 계정 비밀번호를 받지 않습니다. 대신 **접근 토큰**을 한 번 발급해 비밀번호 자리에 넣습니다.
+
+1. https://github.com/settings/personal-access-tokens/new 접속 (GitHub 로그인)
+2. Token name: `listenclear-mac`, Expiration: 원하는 기간
+3. Repository access: **Only select repositories** → `Hyunoh/listenclear` 선택
+4. Permissions > Repository permissions > **Contents: Read-only**
+5. **Generate token** → `github_pat_`로 시작하는 토큰을 복사
+6. 터미널에서 `git clone` 실행 시
+   - Username: `Hyunoh`
+   - Password: 복사한 토큰 붙여 넣기 (화면에 보이지 않는 것이 정상)
+
+Mac이 토큰을 키체인에 기억하므로, 이후 `git pull` 때는 다시 묻지 않습니다.
 
 ### Mac에서 Claude Code를 쓰면 더 자동화됩니다
 

@@ -2,7 +2,7 @@
 # ListenClear — Mac 자동 설치 스크립트
 #
 # 한 번의 실행으로 다음을 자동으로 진행합니다.
-#   1. 개발 도구 확인 (Xcode, XcodeGen 설치)
+#   1. 개발 도구 확인 (Xcode, XcodeGen 자동 내려받기 — Homebrew 불필요)
 #   2. 서명 설정 (팀 ID 자동 탐지, 번들 ID 생성) → Config/Local.xcconfig
 #   3. Deepgram API 키 설정 (Mac 키체인에 보관, 앱에 전달) → Config/Secrets.xcconfig
 #   4. Xcode 프로젝트 생성, 공용 로직 단위 테스트
@@ -69,14 +69,23 @@ if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
   sudo xcodebuild -runFirstLaunch >> "$LOG" 2>&1 || fail "Xcode 추가 구성요소 설치에 실패했습니다."
 fi
 
-if ! command -v xcodegen >/dev/null 2>&1; then
-  if ! command -v brew >/dev/null 2>&1; then
-    fail "Homebrew가 필요합니다. https://brew.sh 의 설치 명령을 터미널에 붙여 넣어 설치한 뒤 이 스크립트를 다시 실행해 주세요."
+# XcodeGen: 설치되어 있으면 그대로 쓰고, 없으면 공식 배포판(Intel·Apple Silicon 겸용)을
+# build/tools 아래에 내려받는다. Homebrew는 필요하지 않다 (Intel Mac은 Homebrew 미지원).
+XCODEGEN="$(command -v xcodegen || true)"
+if [ -z "$XCODEGEN" ]; then
+  XCODEGEN="$BUILD_DIR/tools/xcodegen/bin/xcodegen"
+  if [ ! -x "$XCODEGEN" ]; then
+    warn "XcodeGen 내려받는 중…"
+    mkdir -p "$BUILD_DIR/tools"
+    run curl -fsSL -o "$BUILD_DIR/tools/xcodegen.zip" \
+      https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip \
+      || fail "XcodeGen을 내려받지 못했습니다. 인터넷 연결을 확인해 주세요."
+    run unzip -o -q "$BUILD_DIR/tools/xcodegen.zip" -d "$BUILD_DIR/tools" || fail "XcodeGen 압축 해제에 실패했습니다."
+    chmod +x "$XCODEGEN"
   fi
-  warn "XcodeGen 설치 중…"
-  run brew install xcodegen || fail "XcodeGen 설치에 실패했습니다."
 fi
-ok "XcodeGen $(xcodegen --version 2>/dev/null | tail -1)"
+"$XCODEGEN" --version >/dev/null 2>&1 || fail "XcodeGen을 실행할 수 없습니다: $XCODEGEN"
+ok "XcodeGen $("$XCODEGEN" --version 2>/dev/null | tail -1)"
 
 # ────────────────────────────────────────────────
 step "2/6 서명 설정"
@@ -157,7 +166,7 @@ fi
 
 # ────────────────────────────────────────────────
 step "4/6 프로젝트 생성·단위 테스트"
-run xcodegen generate || fail "Xcode 프로젝트 생성에 실패했습니다."
+run "$XCODEGEN" generate || fail "Xcode 프로젝트 생성에 실패했습니다."
 ok "ListenClear.xcodeproj 생성"
 if [ "$SKIP_TESTS" = 0 ]; then
   (cd Packages/ListenCore && echo "\$ swift test" >> "$LOG" && swift test >> "$LOG" 2>&1) \
