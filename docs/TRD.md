@@ -112,6 +112,11 @@ ListenClear/
   2. 2안: `WKExtendedRuntimeSession`(physical-therapy 유형) — 개인 사용 전제
   3. 3안: `HKWorkoutSession` — 백그라운드 실행 유지가 가장 확실하지만 배터리·권한 부담이 있음
 
+- **Phase 0 실측 결과 (2026-10-14, Apple Watch Series 9 · watchOS 26.6)**
+  - 1안(백그라운드 오디오 모드)과 2안(마인드풀니스 확장 실행 세션): 화면이 어두워지는 순간 Watch→iPhone 통신이 끊겨 녹음이 멈춤
+  - **3안(운동 세션 `HKWorkoutSession`) 채택**: 화면이 어두워졌다 켜지기를 반복해도 통신이 끊기지 않고 녹음이 유지됨. 운동 기록은 저장하지 않음
+  - 보조 장치: 통신이 끊긴 동안 오디오 최대 60초 보관 후 순서대로 전송, 화면 재활성·앱 재실행 시 녹음 자동 재개, 진단 기록(최근 8개) 표시
+
 ### 4.2 청크 헤더 (`AudioChunkHeader`, ListenCore)
 | 오프셋 | 크기 | 필드 |
 |---|---|---|
