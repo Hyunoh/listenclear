@@ -5,7 +5,8 @@ import ListenCore
 final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
 
-    @Published var inputSource: InputSource { didSet { defaults.set(inputSource.rawValue, forKey: "inputSource") } }
+    /// Watch 대기 모드 (사용자가 켜 두면 앱을 다시 실행해도 유지)
+    @Published var watchStandby: Bool { didSet { defaults.set(watchStandby, forKey: "watchStandby") } }
     @Published var engine: EngineKind { didSet { defaults.set(engine.rawValue, forKey: "engine") } }
     @Published var segmentPreset: SegmentPreset { didSet { defaults.set(segmentPreset.rawValue, forKey: "segmentPreset") } }
     @Published var customPauseSec: Double { didSet { defaults.set(customPauseSec, forKey: "customPauseSec") } }
@@ -24,7 +25,7 @@ final class AppSettings: ObservableObject {
 
     init() {
         defaults.register(defaults: [
-            "inputSource": InputSource.watch.rawValue,
+            "watchStandby": false,
             "engine": EngineKind.deepgram.rawValue,
             "segmentPreset": SegmentPreset.balanced.rawValue,
             "customPauseSec": 2.0,
@@ -36,7 +37,7 @@ final class AppSettings: ObservableObject {
             "translationEngine": TranslationEngine.deepl.rawValue,
             "showTranslation": true
         ])
-        inputSource = InputSource(rawValue: defaults.string(forKey: "inputSource") ?? "") ?? .watch
+        watchStandby = defaults.bool(forKey: "watchStandby")
         engine = EngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .deepgram
         segmentPreset = SegmentPreset(rawValue: defaults.string(forKey: "segmentPreset") ?? "") ?? .balanced
         customPauseSec = defaults.double(forKey: "customPauseSec")

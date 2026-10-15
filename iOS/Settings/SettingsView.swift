@@ -8,10 +8,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("입력·인식") {
-                    Picker("입력 마이크", selection: $settings.inputSource) {
-                        ForEach(InputSource.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
+                Section {
                     Picker("인식 엔진", selection: Binding(
                         get: { settings.engine },
                         set: { model.switchEngine($0) }
@@ -23,11 +20,15 @@ struct SettingsView: View {
                     Toggle(isOn: Binding(get: { model.standby }, set: { model.setStandby($0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Watch 대기 모드")
-                            Text("켜 두면 iPhone이 잠겨 있어도 Watch에서 녹음을 시작할 수 있습니다.")
+                            Text("켜 두면 iPhone이 잠겨 있어도 Watch에서 녹음을 시작할 수 있습니다. 앱을 다시 실행해도 유지됩니다.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
+                } header: {
+                    Text("인식")
+                } footer: {
+                    Text("입력 마이크는 녹음 버튼을 누른 기기로 자동 선택됩니다. iPhone에서 누르면 iPhone 마이크, Watch에서 누르면 Watch 마이크로 녹음합니다.")
                 }
 
                 Section {

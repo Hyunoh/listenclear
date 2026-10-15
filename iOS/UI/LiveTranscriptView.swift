@@ -122,7 +122,7 @@ struct LiveTranscriptView: View {
         }
         if model.isFinishing { return "마무리 중…" }
         let watch = model.watchReachable ? "Watch 연결됨" : "Watch 연결 안 됨"
-        return "대기 중 · 입력: \(settings.inputSource.label) · \(watch)"
+        return "대기 중 · 녹음 버튼을 누른 기기의 마이크로 녹음 · \(watch)"
     }
 
     private var transcript: some View {

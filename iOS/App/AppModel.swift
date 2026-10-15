@@ -88,6 +88,9 @@ final class AppModel: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+
+        // 지난번에 켜 두었던 Watch 대기 모드를 다시 켠다
+        if settings.watchStandby { setStandby(true, remember: false) }
     }
 
     // MARK: - 세션 제어
@@ -164,11 +167,26 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// iPhone의 녹음 버튼: iPhone 마이크로 녹음한다.
+    /// (Watch의 녹음 버튼을 누르면 Watch가 sessionStart(.watch)를 보내 Watch 마이크로 녹음한다)
     func toggleRecording() {
-        isRecording ? stopSession() : startSession(source: settings.inputSource)
+        isRecording ? stopSession() : startSession(source: .phone)
     }
 
-    func setStandby(_ on: Bool) {
+    /// 녹음 중 다른 기기에서 녹음 시작을 누르면, 세션을 끊지 않고 입력 마이크만 바꾼다
+    private func switchSource(to source: InputSource) {
+        guard isRecording, currentSource != source else { return }
+        currentSource = source
+        lastSeq = nil   // Watch는 새 녹음마다 청크 번호를 0부터 보낸다
+        silentSince = nil
+        phoneMic.mode = source == .phone ? .stream : .keepAlive
+        sendState()
+    }
+
+    /// Watch 대기 모드 켜기/끄기. 사용자가 고른 값은 저장해 두었다가 앱을 다시 실행하면 그대로 적용한다.
+    /// - remember: false이면 저장하지 않는다 (앱 시작 시 저장된 값을 적용할 때)
+    func setStandby(_ on: Bool, remember: Bool = true) {
+        if remember { settings.watchStandby = on }
         standby = on
         if on {
             do {
@@ -393,7 +411,11 @@ final class AppModel: ObservableObject {
     private func handle(_ message: WCMessage) {
         switch message {
         case .sessionStart(let payload):
-            startSession(source: payload.inputSource)
+            if isRecording {
+                switchSource(to: payload.inputSource)
+            } else {
+                startSession(source: payload.inputSource)
+            }
         case .sessionStop:
             stopSession()
         case .engineSet(let payload):
