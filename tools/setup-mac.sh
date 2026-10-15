@@ -183,20 +183,8 @@ IPHONE_ID="${IPHONE_ID:-}"; WATCH_ID="${WATCH_ID:-}"; IPHONE_NAME=""; WATCH_NAME
 if [ "$BUILD_ONLY" = 0 ] && [ -z "$IPHONE_ID$WATCH_ID" ]; then
   run xcrun devicectl list devices --json-output "$DEVICES_JSON" || warn "기기 목록을 가져오지 못했습니다."
   if [ -f "$DEVICES_JSON" ]; then
-    read -r IPHONE_ID IPHONE_NAME WATCH_ID WATCH_NAME < <(/usr/bin/python3 - "$DEVICES_JSON" <<'PY'
-import json, sys
-devices = json.load(open(sys.argv[1])).get("result", {}).get("devices", [])
-def pick(platform):
-    cands = [d for d in devices if d.get("hardwareProperties", {}).get("platform") == platform]
-    rank = {"connected": 0, "disconnected": 1}
-    cands.sort(key=lambda d: rank.get(d.get("connectionProperties", {}).get("tunnelState"), 2))
-    if not cands: return ("-", "-")
-    d = cands[0]
-    return (d["hardwareProperties"].get("udid", "-"), d.get("deviceProperties", {}).get("name", "-").replace(" ", "_"))
-i = pick("iOS"); w = pick("watchOS")
-print(i[0], i[1], w[0], w[1])
-PY
-)
+    PICKED="$(/usr/bin/python3 "$ROOT/tools/pick_devices.py" "$DEVICES_JSON" 2>>"$LOG" || true)"
+    read -r IPHONE_ID IPHONE_NAME WATCH_ID WATCH_NAME <<< "${PICKED:-- - - -}"
     [ "$IPHONE_ID" = "-" ] && IPHONE_ID=""
     [ "$WATCH_ID" = "-" ] && WATCH_ID=""
   fi
