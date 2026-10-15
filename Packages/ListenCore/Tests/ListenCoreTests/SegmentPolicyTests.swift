@@ -1,0 +1,198 @@
+import XCTest
+@testable import ListenCore
+
+final class SegmentPolicyTests: XCTestCase {
+
+    /// 공백으로 나눈 단어를 `start`부터 단어당 `step`초 간격으로 배치한다.
+    private func words(_ text: String, from start: Double = 0, step: Double = 0.3) -> [TimedWord] {
+        text.split(separator: " ").enumerated().map { i, w in
+            let s = start + Double(i) * step
+            return TimedWord(text: String(w), start: s, end: s + step * 0.9)
+        }
+    }
+
+    func testPauseCommitsUnit() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("hello there how are you")
+        policy.appendFinal(ws)
+        let end = ws.last!.end
+        XCTAssertTrue(policy.evaluate(now: end + 0.3, silentSince: end).isEmpty, "0.3초 쉼으로는 확정하지 않는다")
+        let units = policy.evaluate(now: end + 0.65, silentSince: end)
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units[0].reason, .pause)
+        XCTAssertEqual(units[0].words.count, 5)
+        XCTAssertFalse(units[0].continues)
+        XCTAssertFalse(policy.hasOpenUnit)
+    }
+
+    func testNoCommitWhileSpeaking() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("hello there how are you")
+        policy.appendFinal(ws)
+        XCTAssertTrue(policy.evaluate(now: ws.last!.end + 2, silentSince: nil).isEmpty)
+    }
+
+    func testPunctuationWithShortPause() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("What can I get started for you today?")
+        policy.appendFinal(ws)
+        let end = ws.last!.end
+        let units = policy.evaluate(now: end + 0.35, silentSince: end)
+        XCTAssertEqual(units.map(\.reason), [.punctuation])
+    }
+
+    func testPunctuationWaitsForInterimWords() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("Any pastries with that?")
+        policy.setInterim(ws)
+        let end = ws.last!.end
+        XCTAssertTrue(policy.evaluate(now: end + 0.35, silentSince: end).isEmpty, "엔진 확정을 잠시 기다린다")
+        XCTAssertEqual(policy.evaluate(now: end + 0.75, silentSince: end).count, 1)
+    }
+
+    func testLongRunOnSplitsBeforeConjunction() {
+        let policy = SegmentPolicy(config: .balanced)
+        // 7단어 + ", but …" 12단어 = 19단어, 쉬지 않음
+        let ws = words("We're out of whole milk right now, but we've got oat milk if you want to swap it out.")
+        policy.appendFinal(Array(ws.prefix(18)))
+        let units = policy.evaluate(now: ws[17].end + 0.05, silentSince: nil)
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units[0].reason, .maxWords)
+        XCTAssertTrue(units[0].continues)
+        XCTAssertEqual(units[0].text, "We're out of whole milk right now,")
+        XCTAssertEqual(policy.openWords.first?.text, "but")
+    }
+
+    func testLongRunOnWithoutBoundaryCutsAtWordBoundary() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = (0..<18).map { TimedWord(text: "word\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.27) }
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units[0].words.count, 18)
+        XCTAssertTrue(units[0].continues)
+    }
+
+    func testSplitCandidateTooEarlyIsIgnored() {
+        let policy = SegmentPolicy(config: .balanced)
+        var ws = (0..<18).map { TimedWord(text: "word\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.27) }
+        ws[1].text = "word1,"   // 앞쪽 30% 이내의 쉼표는 분할 위치로 쓰지 않는다
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.first?.words.count, 18)
+    }
+
+    func testMaxDurationSplit() {
+        let policy = SegmentPolicy(config: .balanced)
+        // 느리게 말하는 8단어, 6초 초과
+        let ws = words("I was thinking that maybe we could go later", step: 0.8)
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.first?.reason, .maxDuration)
+        XCTAssertEqual(units.first?.text, "I was thinking", "접속사 that 앞에서 분할")
+    }
+
+    func testSingleWordMergesWithNextUnit() {
+        let policy = SegmentPolicy(config: .balanced)
+        let sure = words("Sure.")
+        policy.appendFinal(sure)
+        XCTAssertTrue(policy.evaluate(now: sure[0].end + 0.8, silentSince: sure[0].end).isEmpty, "1단어는 1.5초 전에는 확정하지 않는다")
+        let rest = words("Would you like that for here or to go?", from: sure[0].end + 0.9)
+        policy.appendFinal(rest)
+        let end = rest.last!.end
+        let units = policy.evaluate(now: end + 0.4, silentSince: end)
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units[0].words.count, 10)
+        XCTAssertTrue(units[0].text.hasPrefix("Sure. Would"))
+    }
+
+    func testSingleWordCommitsAloneAfterLongPause() {
+        let policy = SegmentPolicy(config: .balanced)
+        let sure = words("Sure.")
+        policy.appendFinal(sure)
+        let units = policy.evaluate(now: sure[0].end + 1.6, silentSince: sure[0].end)
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units[0].text, "Sure.")
+    }
+
+    func testConfigChangeAppliesToNextUnit() {
+        let policy = SegmentPolicy(config: .balanced)
+        let first = words("hello there how are you")
+        policy.appendFinal(first)
+        policy.setConfig(.fast)
+        XCTAssertEqual(policy.config, .balanced, "진행 중인 단위에는 기존 설정 유지")
+        let end = first.last!.end
+        let units = policy.evaluate(now: end + 0.7, silentSince: end)
+        XCTAssertEqual(units.first?.config, .balanced)
+        XCTAssertEqual(policy.config, .fast)
+    }
+
+    func testConfigChangeWithoutOpenUnitAppliesImmediately() {
+        let policy = SegmentPolicy(config: .balanced)
+        policy.setConfig(.complete)
+        XCTAssertEqual(policy.config, .complete)
+    }
+
+    func testInterimReplacedByFinalHasNoDuplicates() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("we have oat milk")
+        policy.setInterim(Array(ws.prefix(3)))
+        policy.appendFinal(ws)
+        XCTAssertEqual(policy.openWords.map(\.text), ["we", "have", "oat", "milk"])
+    }
+
+    func testWordsBeforeCommittedBoundaryAreDropped() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("hello there how are you")
+        policy.appendFinal(ws)
+        let end = ws.last!.end
+        _ = policy.evaluate(now: end + 0.7, silentSince: end)
+        policy.setInterim([ws[4]])   // 엔진이 이미 확정된 단어를 다시 보낸 경우
+        XCTAssertTrue(policy.openWords.isEmpty)
+    }
+
+    func testFlushCommitsRemainingWords() {
+        let policy = SegmentPolicy(config: .balanced)
+        policy.setInterim(words("and then we"))
+        let units = policy.flush(now: 5)
+        XCTAssertEqual(units.map(\.reason), [.sessionEnd])
+        XCTAssertEqual(units.first?.words.count, 3)
+        XCTAssertFalse(policy.hasOpenUnit)
+    }
+
+    func testForcedSplitUsesOnlyAgedInterimWords() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = (0..<18).map { TimedWord(text: "word\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.27) }
+        policy.setInterim(ws)
+        // now = 5.47 → 끝난 지 0.8초가 지난(end ≤ 4.67) interim 단어 15개만 확정 대상
+        let units = policy.evaluate(now: ws.last!.end + 0.1, silentSince: nil)
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units[0].words.count, 15)
+        XCTAssertTrue(units[0].continues)
+        XCTAssertEqual(policy.openWords.count, 3)
+    }
+
+    func testCommaPreferredOverLaterConjunction() {
+        let policy = SegmentPolicy(config: .balanced)
+        // 18단어: 8번째 단어 뒤 쉼표, 16번째 단어가 접속사 and
+        let ws = words("We have a new loyalty program for regulars, you get a free drink after ten and you can")
+        XCTAssertEqual(ws.count, 18)
+        policy.appendFinal(ws)
+        let units = policy.evaluate(now: ws.last!.end, silentSince: nil)
+        XCTAssertEqual(units.first?.text, "We have a new loyalty program for regulars,")
+    }
+
+    func testUnitIndexesIncrease() {
+        let policy = SegmentPolicy(config: .balanced)
+        var t = 0.0
+        var all: [CommittedUnit] = []
+        for sentence in ["Hi there friend.", "How are you doing?"] {
+            let ws = words(sentence, from: t)
+            policy.appendFinal(ws)
+            let end = ws.last!.end
+            all += policy.evaluate(now: end + 0.4, silentSince: end)
+            t = end + 1
+        }
+        XCTAssertEqual(all.map(\.index), [0, 1])
+    }
+}

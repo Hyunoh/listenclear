@@ -1,0 +1,9 @@
+// 이 파일을 Config/Local.xcconfig 로 복사한 뒤 값을 채우세요. (Local.xcconfig 는 Git에 올라가지 않습니다)
+//
+// DEVELOPMENT_TEAM: Xcode > Settings > Accounts 에서 Apple ID를 선택하면 보이는 팀 ID (10자리)
+//                   무료 계정은 "(Personal Team)" 항목의 팀 ID 입니다.
+// LC_BUNDLE_ID:     전 세계에서 유일한 번들 ID. 무료 계정은 다른 사람이 쓰지 않는 값이어야 합니다.
+//                   예) com.hyunohkim.listenclear
+
+DEVELOPMENT_TEAM = ABCDE12345
+LC_BUNDLE_ID = com.yourname.listenclear

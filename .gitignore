@@ -1,0 +1,18 @@
+# Xcode / XcodeGen 산출물
+*.xcodeproj/
+*.xcworkspace/
+!Packages/**/*.xcworkspace/
+DerivedData/
+build/
+.build/
+.swiftpm/
+xcuserdata/
+
+# 개인 서명 설정
+Config/Local.xcconfig
+
+# XcodeGen이 생성하는 Info.plist
+iOS/Info.plist
+Watch/Info.plist
+
+.DS_Store

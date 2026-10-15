@@ -1,0 +1,463 @@
+# ListenClear (가칭) — 기술 요구사항 정의서 (TRD)
+
+| 항목 | 내용 |
+|---|---|
+| 문서 버전 | v1.1 (발화 단위 구분 추가) |
+| 작성일 | 2026-10-14 |
+| 관련 문서 | [PRD.md](PRD.md) |
+
+> 외부 API(Deepgram, OpenAI Realtime, DeepL, Anthropic)의 엔드포인트와 파라미터는 작성일 기준으로 정리했다. 구현할 때 각 공식 문서와 다시 대조해 확정한다.
+
+---
+
+## 1. 시스템 개요
+
+### 1.1 역할 분담
+| 기기 | 역할 |
+|---|---|
+| **Apple Watch** | 마이크 캡처(기본 입력), 녹음 제어, 실시간 원문 표시, 단어 탭 조회·저장, 문장 번역 보기 |
+| **iPhone** | 오디오 수신·중계, 음성 인식 엔진 실행, 녹음 파일 저장, 사전·번역·LLM 호출, 데이터 저장, 노트·퀴즈, 설정 |
+| **Mac** (개발용) | 빌드, 7일 주기 자동 재설치 (무료 계정 기간 한정) |
+
+### 1.2 데이터 흐름
+```
+┌──────────── Apple Watch ────────────┐          ┌──────────────────── iPhone ─────────────────────┐
+│ AVAudioEngine 입력 탭                 │          │ PhoneSessionManager                              │
+│  → 16kHz mono Int16 변환              │  PCM     │  → AudioPipeline ─┬─ EngineRouter ─ STT 엔진     │
+│  → 100ms 청크 + 헤더(seq, t0)         │ ───────▶ │                   ├─ AudioFileWriter (m4a)       │
+│  → WCSession.sendMessageData          │          │                   └─ (iPhone 마이크 모드 시 동일) │
+│                                       │          │ TranscriptStore (SwiftData)                      │
+│ TranscriptView  ◀─────────────────────│ ◀─────── │  → interim/final 문장 전송 (t0 에코 포함)        │
+│ 단어 탭 → lookupRequest ──────────────│ ───────▶ │ DictionaryService → 응답                         │
+└───────────────────────────────────────┘          └──────────────────────────────────────────────────┘
+```
+
+**Watch가 클라우드에 직접 연결하지 않는 이유**: watchOS는 `URLSessionWebSocketTask` 같은 저수준 네트워킹을 제한한다(Apple TN3135). 이런 연결은 오디오 스트리밍 앱 등 일부 경우에만 허용된다. 그래서 iPhone이 실시간 스트림을 중계한다.
+
+---
+
+## 2. 기술 스택
+
+| 영역 | 선택 | 비고 |
+|---|---|---|
+| 언어 | Swift 6 (strict concurrency) | |
+| UI | SwiftUI | iOS·watchOS 공용 컴포넌트 일부 공유 |
+| 최소 버전 | **iOS 26.0 / watchOS 10.0** | watchOS 10.6.2(아내 Watch) 대응. watchOS 11 이상 전용 API 사용 금지 |
+| 프로젝트 생성 | XcodeGen (`project.yml`) | 이름·Bundle ID·Team을 변수로 관리 |
+| 외부 패키지 | SwiftSoup (HTML 파싱) | SPM |
+| 공용 로직 | `ListenCore` 로컬 Swift Package | UI·Apple 프레임워크에 의존하지 않는 순수 로직. Linux/macOS에서 `swift test` 가능 |
+| 저장 | SwiftData (iOS), 오디오 파일은 Application Support | Watch는 영구 저장소를 쓰지 않음(오프라인 버퍼 파일만 사용) |
+| 비밀 | Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) | 잠금 중에도 클라우드 호출 가능 |
+| 무료 계정 호환 | App Groups, iCloud, Push 미사용 | 무료 프로비저닝 제약 회피 |
+
+---
+
+## 3. 모듈 구조
+
+```
+ListenClear/
+├── project.yml
+├── Packages/ListenCore/                 # 순수 Swift (Linux 테스트 가능)
+│   ├── Sources/ListenCore/
+│   │   ├── Protocol/       WCMessage.swift, AudioChunkHeader.swift
+│   │   ├── Transcript/     SegmentTimeline.swift (샘플 수 ↔ 시간, 엔진 오프셋),
+│   │   │                   SegmentPolicy.swift (발화 단위 확정), SegmentMetric.swift
+│   │   ├── Dictionary/     OxfordHTMLParser.swift, DictionaryEntry.swift
+│   │   ├── Translation/    TranslationValidator.swift, TranslationPrompt.swift
+│   │   ├── Quiz/           QuizSetBuilder.swift, QuestionGenerator.swift, SeededRNG.swift
+│   │   ├── Provisioning/   ProvisioningProfileReader.swift
+│   │   └── Latency/        LatencyStats.swift
+│   └── Tests/ListenCoreTests/ (+ Fixtures/*.html, *.mobileprovision)
+├── iOS/
+│   ├── App/               ListenClearApp.swift, RootTabView.swift
+│   ├── Audio/             AudioSource.swift, PhoneMicSource.swift, WatchStreamSource.swift,
+│   │                      AudioPipeline.swift, AudioFileWriter.swift, SegmentPlayer.swift
+│   ├── Speech/            TranscriptionEngine.swift, EngineRouter.swift,
+│   │                      AppleSpeechEngine.swift, DeepgramEngine.swift, OpenAIRealtimeEngine.swift
+│   ├── Dictionary/        OxfordLearnersClient.swift, LemmaResolver.swift, DictionaryService.swift
+│   ├── LLM/               LLMClient.swift, AnthropicClient.swift, OpenAIClient.swift,
+│   │                      ContextExplainer.swift, NoteEnricher.swift
+│   ├── Translation/       TranslationProvider.swift, DeepLProvider.swift, LLMTranslationProvider.swift
+│   ├── Notes/             NotesView.swift, NoteService.swift
+│   ├── Quiz/              QuizSetListView.swift, QuizPlayView.swift, QuizResultView.swift
+│   ├── Storage/           Models.swift (SwiftData), AudioFileStore.swift
+│   ├── Connectivity/      PhoneSessionManager.swift
+│   ├── Provisioning/      ExpiryMonitor.swift (알림 예약·배너)
+│   ├── Settings/          SettingsView.swift, KeychainStore.swift, AppSettings.swift
+│   └── UI/                LiveTranscriptView.swift, SelectableTranscriptText.swift,
+│                          LookupSheet.swift, SessionListView.swift, SessionDetailView.swift,
+│                          EngineChip.swift, ExpiryBanner.swift, LatencyOverlay.swift
+├── Watch/
+│   ├── App/               ListenClearWatchApp.swift
+│   ├── Audio/             WatchMicCapture.swift, OfflineBuffer.swift
+│   ├── Connectivity/      WatchSessionManager.swift
+│   └── Views/             RecordView.swift, TranscriptView.swift, WordLookupView.swift,
+│                          TranslationView.swift, EngineToggleView.swift
+├── tools/auto-reinstall/  config.sh, reinstall.sh, install-agent.sh, uninstall-agent.sh,
+│                          com.listenclear.reinstall.plist.template
+└── docs/                  PRD.md, TRD.md, SETUP.md
+```
+
+---
+
+## 4. 오디오 파이프라인
+
+### 4.1 Watch 캡처 (`WatchMicCapture`)
+- `AVAudioSession`: category `.record`, mode `.measurement`(신호 처리를 최소화해 지연을 낮춤; Phase 0에서 `.default`와 인식률 비교)
+- `AVAudioEngine.inputNode.installTap` → `AVAudioConverter`로 **16kHz / mono / Int16 LE** 변환
+- 100ms(1,600 샘플 = 3,200 B) 단위로 청크를 만든다. 청크 크기는 설정값이며 튜닝 대상이다.
+- 전송: `WCSession.sendMessageData(_:replyHandler:nil)`. `isReachable == false`이면 `OfflineBuffer`에 기록한다.
+- **백그라운드 유지(Phase 0 검증 항목)**
+  1. 1안: Info.plist `WKBackgroundModes = [audio]` + 활성 녹음 세션 (화면 꺼짐 시 녹음 지속 여부 확인)
+  2. 2안: `WKExtendedRuntimeSession`(physical-therapy 유형) — 개인 사용 전제
+  3. 3안: `HKWorkoutSession` — 백그라운드 실행 유지가 가장 확실하지만 배터리·권한 부담이 있음
+
+### 4.2 청크 헤더 (`AudioChunkHeader`, ListenCore)
+| 오프셋 | 크기 | 필드 |
+|---|---|---|
+| 0 | 4 | magic `"LCA1"` |
+| 4 | 4 | seq (UInt32 LE) |
+| 8 | 8 | t0: Watch 캡처 시각 (Double, Watch 단조 시계 초) |
+| 16 | 4 | 샘플 수 (UInt32 LE) |
+| 20 | … | PCM Int16 LE |
+
+- iPhone은 seq 누락을 감지하면 무음으로 채워 타임라인을 보존한다.
+
+### 4.3 iPhone 파이프라인 (`AudioPipeline`)
+- 입력: `AudioSource` 프로토콜 (`WatchStreamSource` / `PhoneMicSource`)
+- 출력 1: `EngineRouter.currentEngine.feed(buffer)`
+- 출력 2: `AudioFileWriter` → AAC m4a (16kHz mono, 32kbps — 1시간 약 14MB)
+- **세션 타임라인 = 누적 샘플 수 / 16000**. 파일 시간과 문장 시간이 같은 기준을 쓴다.
+- **iPhone 백그라운드 유지**: Info.plist `UIBackgroundModes = [audio]`. 세션 동안 `AVAudioSession(.playAndRecord, .default, [.allowBluetooth, .mixWithOthers])`를 활성화하고 iPhone 마이크 탭도 함께 실행한다(보조 녹음 채널; 기본 설정에서는 저장하지 않음). 이렇게 해서 잠금 상태에서도 앱이 계속 실행된다. Phase 0에서 검증한다.
+
+---
+
+## 5. 음성 인식 엔진
+
+### 5.1 공통 인터페이스
+```swift
+protocol TranscriptionEngine: AnyObject, Sendable {
+    var kind: EngineKind { get }                     // .apple, .deepgram, .openai
+    func start(sessionOffset: TimeInterval) async throws
+    func feed(_ pcm: PCMChunk)                       // 16kHz Int16
+    func finish() async
+    var events: AsyncStream<TranscriptEvent> { get }  // .interim(text, start, end), .final(...), .error
+}
+```
+- `EngineRouter`는 엔진 전환 시 현재 엔진을 `finish()`하고(남은 결과는 수신), 새 엔진을 `start(sessionOffset: 현재 타임라인)`으로 시작한다. 엔진이 돌려주는 상대 시간에 `sessionOffset`을 더해 세션 시간으로 변환한다.
+- 클라우드 엔진 오류(연결 끊김 3초 이상) → 온디바이스로 자동 폴백하고 Watch·iPhone에 토스트로 알린다.
+
+### 5.2 Apple 온디바이스 (`AppleSpeechEngine`)
+- `SpeechAnalyzer` + `SpeechTranscriber(locale: en-US, reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])`
+- 최초 사용 시 `AssetInventory`로 영어 모델 설치를 확인·요청한다.
+- 입력 포맷은 `SpeechAnalyzer.bestAvailableAudioFormat`에 맞춰 변환한다.
+- volatile 결과 → interim, final 결과 → final. `audioTimeRange`에서 시작·끝 시간을 얻는다.
+
+### 5.3 Deepgram (`DeepgramEngine`)
+- `wss://api.deepgram.com/v1/listen?model=nova-3&language=en&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&punctuate=true&endpointing=300&utterance_end_ms=1000&vad_events=true`
+- 헤더 `Authorization: Token <key>`
+- 수신 `Results`: `is_final`, `speech_final`, `channel.alternatives[0].transcript`, `start`, `duration`
+- 무음 구간에는 5초마다 `{"type":"KeepAlive"}`를 보내고, 종료할 때 `{"type":"CloseStream"}`을 보낸다.
+
+### 5.4 OpenAI Realtime 전사 (`OpenAIRealtimeEngine`)
+- Realtime API의 transcription 세션(WebSocket)을 사용한다. 모델은 설정값(기본: 구현 시점의 최신 전사 모델)이다.
+- 입력은 pcm16 **24kHz**를 요구하므로 16k → 24k로 리샘플한다.
+- delta 이벤트 → interim, completed 이벤트 → final
+- 이벤트 이름과 세션 설정 스키마는 구현 시점의 공식 문서로 확정한다.
+
+### 5.5 지연 계측 (`LatencyStats`)
+| 지점 | 시계 | 설명 |
+|---|---|---|
+| t0 | Watch | 청크 캡처 |
+| t1 | iPhone | 청크 수신 |
+| t2 | iPhone | 해당 오디오를 포함한 첫 interim 수신 |
+| t4 | iPhone | 발화 단위 확정 (말이 끝난 시점 대비 확정 지연 = `speechEndToCommitMs`, 5.6 참조) |
+| t3 | Watch | 화면 반영 |
+- iPhone은 문장 업데이트에 그 문장 최신 오디오 청크의 t0를 에코한다. Watch는 **t3 − t0**(같은 시계)로 종단 지연을 계산한다.
+- iPhone 내부 지연은 t2 − t1로 잰다. 전송 지연은 주기적 ping의 RTT/2로 추정한다.
+- 최근 50건의 p50/p95를 개발자 오버레이(iPhone)와 Watch 상단 작은 숫자로 표시한다.
+
+
+### 5.6 발화 단위 구분 (`SegmentPolicy`, ListenCore)
+
+**목적**: 상대방이 쉬지 않고 길게 말해도 일정 시간·길이 안에 "발화 단위"를 확정한다. 그래서 구간 재생, 번역, 사전 문맥이 늦어지지 않게 한다(PRD F1-8~F1-11).
+
+**두 층 구조**
+- 표시 층: 엔진의 interim 단어를 받는 즉시 화면에 반영한다(확정을 기다리지 않음).
+- 확정 층: `SegmentPolicy`가 단어 스트림과 무음 신호로 발화 단위를 확정한다. `Segment`(7장)는 확정 단위 하나에 대응한다.
+
+**입력과 출력**
+```swift
+struct TimedWord: Sendable { let text: String; let start: Double; let end: Double
+                             let engineFinal: Bool; let trailingPunct: Character? }
+struct SegmentPolicyConfig: Sendable, Codable {
+    var pauseSec = 0.6, maxSec = 6.0, maxWords = 18
+    var punctPauseSec = 0.3, minWords = 2, soloPauseSec = 1.5
+    static let fast = …(0.4, 4, 12), balanced = …(0.6, 6, 18), complete = …(0.9, 10, 28)
+}
+enum CommitReason: String, Codable { case punctuation, pause, maxDuration, maxWords, merged, sessionEnd }
+struct CommittedUnit { let words: [TimedWord]; let start: Double; let end: Double
+                       let reason: CommitReason; let continues: Bool       // 강제 분할이면 true → "…" 표시
+                       let speechEndToCommitMs: Int }
+final class SegmentPolicy {
+    func ingest(_ words: [TimedWord])                  // 엔진 결과(교정 포함)를 반영
+    func silenceTick(now: Double, isSilent: Bool)      // 오디오 RMS 기반 무음 신호 (100ms마다)
+    func update(config: SegmentPolicyConfig)           // 다음 단위부터 적용
+    var committed: AsyncStream<CommittedUnit> { get }
+}
+```
+
+**판정 규칙** (우선순위 순)
+1. 마지막 단어가 `. ? !`로 끝나고 무음이 `punctPauseSec` 이상 → `punctuation`
+2. 무음이 `pauseSec` 이상 → `pause`
+3. 단위 길이(첫 단어 시작 ~ 현재)가 `maxSec` 이상이거나 단어 수가 `maxWords` 이상 → 강제 분할(`maxDuration` / `maxWords`)
+   - 분할 위치: 엔진이 확정한(engineFinal) 단어 범위 안에서 뒤에서부터 찾는다. 쉼표로 끝나는 단어 뒤, 또는 접속사 목록(`and, but, so, because, which, that, when, if, or, then, while, although`) 앞이다.
+   - 분할 위치가 단위 앞쪽 30% 이내이면 너무 짧으므로 무시한다. 찾지 못하면 마지막 engineFinal 단어 경계에서 자른다.
+   - 분할 뒤 남은 단어는 다음 단위의 시작이 된다.
+4. 확정 후보 단위가 `minWords` 미만이면 다음 단위와 합친다(`merged`). 단, 무음이 `soloPauseSec` 이상이면 단독으로 확정한다.
+5. 세션을 정지하면 남은 단어를 모두 확정한다(`sessionEnd`).
+
+**무음 판정**
+- 엔진 결과만으로 판단하면 엔진 응답 지연만큼 확정이 늦어진다. 그래서 iPhone `AudioPipeline`이 100ms 청크마다 RMS를 계산하고(기본 임계값 −45 dBFS, 설정값) `silenceTick`을 호출한다.
+- 무음이 기준 시간을 넘었지만 엔진이 아직 해당 오디오의 단어를 확정하지 않았다면, 엔진 final을 최대 400ms 기다린 뒤 그 시점까지의 단어로 확정한다.
+
+**엔진별 단어 타이밍 어댑터**
+| 엔진 | 단어 타이밍 출처 |
+|---|---|
+| Deepgram | `channel.alternatives[0].words[]`(`word`, `start`, `end`, `punctuated_word`). 엔진 자체 endpointing은 짧게(300ms) 두고, 최종 판정은 `SegmentPolicy`가 한다. |
+| Apple | `SpeechTranscriber` 결과의 `audioTimeRange` 속성(run 단위) → 단어 단위로 분해 |
+| OpenAI | 단어 타임스탬프가 없으면 VAD 이벤트(speech started/stopped)와 delta 수신 시각으로 근사. 구현 시 최신 API의 타임스탬프 제공 여부를 확인한다. |
+
+**엔진 교정 처리**: 엔진이 이미 표시된 interim 단어를 고쳐 보내면 표시 층만 갱신한다. 이미 확정된 단위는 바꾸지 않고, 다음 단위에서 중복된 단어를 시간 범위 기준으로 제거한다.
+
+**설정과 계측**
+- `AppSettings.segmentPreset`(`fast`/`balanced`/`complete`/`custom`)과 사용자 지정 값을 두고, 세션 도중 바뀌면 `update(config:)`를 호출한다.
+- `AppSettings.showCommitReason: Bool`(기본 `true`, `@AppStorage`): 설정 화면의 스위치로 전환한다. `LiveTranscriptView`와 `SessionDetailView`가 이 값을 관찰해, 켜져 있으면 확정 단위 아래에 `Segment.commitReason` 배지를 표시한다(즉시 반영, 저장 데이터에는 영향 없음).
+- 확정 단위마다 `SegmentMetric`(길이, 단어 수, 이유, `speechEndToCommitMs`, 프리셋)을 `Segment`에 저장한다.
+- 개발자 메뉴에 평균 길이, 확정 지연 p50/p95, 이유별 비율을 표시하고, 세션별 CSV 내보내기를 제공한다(`ShareLink`).
+
+---
+
+## 6. Watch ↔ iPhone 통신 프로토콜 (`WCMessage`)
+
+`sendMessage`용 딕셔너리는 `["v":1, "type":..., "payload": Data(JSON)]` 형식이다.
+
+| type | 방향 | payload |
+|---|---|---|
+| `session.start` / `session.stop` | 양방향 | `{inputSource, engine}` |
+| `session.state` | iPhone→Watch | `{isRecording, sessionId, engine, elapsed}` |
+| `transcript.update` | iPhone→Watch | `{segmentId, text, isFinal, start, end, echoT0}` |
+| `transcript.snapshot` | iPhone→Watch | 최근 30문장 (재연결 시) |
+| `engine.set` | Watch→iPhone | `{engine}` |
+| `lookup.request` / `lookup.response` | 양방향 | `{query, sentence}` / `{entry(요약), source}` |
+| `note.save` | Watch→iPhone | `{query, sentence}` |
+| `translate.request` / `translate.response` | 양방향 | `{segmentIds}` / `{[id: ko]}` |
+| `expiry.info` | iPhone→Watch | `{expiresAt, isFreeAccount}` (applicationContext) |
+| `ping` / `pong` | 양방향 | `{t}` |
+
+- 오디오는 `sendMessageData`로 보낸다(위 4.2 바이너리).
+- 최신 세션 상태는 `updateApplicationContext`로도 동기화해, Watch 앱이 실행될 때 즉시 복원한다.
+
+---
+
+## 7. 데이터 모델 (SwiftData, iOS)
+
+```swift
+@Model final class Session {
+    @Attribute(.unique) var id: UUID
+    var startedAt: Date; var endedAt: Date?
+    var audioFileName: String
+    var inputSource: String            // "watch" | "phone"
+    @Relationship(deleteRule: .cascade) var segments: [Segment]
+}
+@Model final class Segment {
+    var id: UUID; var index: Int
+    var text: String; var isFinal: Bool
+    var start: Double; var end: Double  // 세션 타임라인(초)
+    var engine: String
+    var commitReason: String           // punctuation | pause | maxDuration | maxWords | merged | sessionEnd
+    var continues: Bool                // 강제 분할 조각 → "…" 표시
+    var speechEndToCommitMs: Int; var segmentPreset: String
+    var translationKo: String?; var translationEngine: String?
+    var session: Session?
+}
+@Model final class NoteItem {
+    @Attribute(.unique) var id: UUID
+    var expression: String              // 정규화 키(소문자·공백 정리)로 중복 방지
+    var normalizedKey: String
+    var partOfSpeech: String?
+    var definitionEn: String
+    var meaningKo: String?
+    var examples: [String]
+    var sourceSentence: String?
+    var source: String                  // "oxford" | "llm"
+    var savedAt: Date
+    var dayKey: String                  // "2026-10-14" (로컬 날짜, 그룹핑용)
+    var quizMaterialJSON: Data?         // QuizMaterial
+}
+@Model final class QuizRecord {
+    var setIndex: Int; var score: Int; var total: Int
+    var takenAt: Date; var wrongNoteIds: [UUID]
+}
+@Model final class LookupCache {
+    @Attribute(.unique) var key: String; var entryJSON: Data; var fetchedAt: Date   // 30일 TTL
+}
+```
+- 오디오 파일: `Application Support/Audio/<sessionId>.m4a`
+- 재설치(같은 Bundle ID, 덮어쓰기)해도 컨테이너가 유지되므로 데이터가 보존된다.
+
+---
+
+## 8. 사전 (Oxford Learner's Dictionaries)
+
+### 8.1 조회 흐름
+1. 선택 텍스트 정규화(구두점 제거, 소문자). 캐시 확인
+2. `GET https://www.oxfordlearnersdictionaries.com/search/english/?q=<query>` → 리다이렉트 추적
+   - `/definition/english/...` 로 도착 → 파싱
+   - `/spellcheck/...` 로 도착 → 결과 없음
+3. 결과가 없고 한 단어이면 `NLTagger(.lemma)`로 기본형을 구해 다시 시도한다.
+4. 그래도 없으면 `ContextExplainer`(LLM)로 문맥 풀이를 생성한다(출처 "AI 풀이" 표시).
+5. 요청 간격은 최소 1초, `User-Agent`를 명시하고 결과를 캐시한다. 개인 학습 용도로만 사용한다.
+
+### 8.2 파서 (`OxfordHTMLParser`, ListenCore + SwiftSoup)
+| 항목 | 셀렉터(초안) |
+|---|---|
+| 표제어 | `h1.headword` |
+| 품사 | `span.pos` |
+| 발음 | `div.phons_br span.phon`, `div.phons_n_am span.phon` |
+| 정의 | `li.sense span.def` |
+| 예문 | `li.sense ul.examples span.x` |
+| 숙어 | `span.idm-g` (idm + def) |
+- 셀렉터는 구현 시 실제 페이지를 저장한 픽스처로 확정하고 테스트로 고정한다. 파싱에 실패하면 `SFSafariViewController`로 원문 페이지를 보여준다.
+- Watch용 요약: 품사 + 정의 상위 2개(각 120자 이내).
+
+---
+
+## 9. 번역
+
+### 9.1 공통 규칙 (요약·생략 방지)
+- 입력: `[{id, en}]` (확정된 발화 단위만, 순서 유지)
+- 강제 분할 조각(`continues == true` 또는 직전 단위가 분할된 경우)은 앞뒤 단위를 **문맥으로만** 함께 보낸다. DeepL은 `context` 파라미터, LLM은 `{"context_before":…, "context_after":…}` 필드를 쓰고 "번역 대상 id만 출력" 규칙을 적용한다.
+- 출력: `[{id, ko}]`. **`TranslationValidator`가 id 집합 일치, 빈 문자열 없음, 원문 대비 비정상적으로 짧은 번역(길이 비율 임계값)을 검사**한다.
+- 검증에 실패하면 실패한 id만 1회 재요청한다. 다시 실패하면 오류를 표시하고 부분 결과는 숨긴다.
+- 긴 세션은 40문장 단위로 나눠 요청한다.
+
+### 9.2 DeepL (`DeepLProvider`, 기본)
+- `POST https://api-free.deepl.com/v2/translate` (키가 `:fx`로 끝나면 free, 아니면 `api.deepl.com`)
+- 헤더 `Authorization: DeepL-Auth-Key <key>`
+- 본문 `{"text":[...], "source_lang":"EN", "target_lang":"KO", "split_sentences":"0", "preserve_formatting":true}`
+  - `split_sentences: "0"` → 입력 배열과 출력 배열이 1:1로 대응한다.
+
+### 9.3 Claude (`AnthropicClient`)
+- `POST https://api.anthropic.com/v1/messages`, 헤더 `x-api-key`, `anthropic-version: 2023-06-01`
+- 모델: 기본 `claude-opus-5-5`, 설정에서 `claude-sonnet-5-5`, `claude-haiku-5-5` 선택 가능
+- `output_config: {effort: "low", format: {type: "json_schema", schema: …}}` → 구조화 출력으로 `{translations:[{id, ko}]}`를 받는다.
+- `stop_reason == "refusal"`이면 오류로 처리한다. 서버 측 폴백 옵션(`fallbacks: "default"` + 해당 beta 헤더)을 사용한다.
+- 시스템 프롬프트(요지): "You are a professional English→Korean translator. Translate every sentence completely and faithfully into natural spoken Korean. Never summarize, omit, merge, or split sentences; keep fillers, hesitations and repetitions. Return exactly one translation per input id."
+
+### 9.4 OpenAI (`OpenAIClient`)
+- Responses API + JSON Schema 구조화 출력. 모델은 설정값이다. 규칙은 9.3과 동일하다.
+
+---
+
+## 10. 노트·퀴즈
+
+### 10.1 노트 저장 (`NoteService`, `NoteEnricher`)
+1. 사전 결과 + 원문 문장으로 `NoteItem`을 만든다(정규화 키 중복 시 "이미 저장됨").
+2. LLM 키가 있으면 백그라운드에서 `NoteEnricher`가 다음 JSON을 생성해 `quizMaterialJSON`에 저장한다.
+```json
+{ "meaningKo": "…", "synonyms": ["…"], "antonyms": ["…"],
+  "distractors": { "meaning": ["…","…","…"], "synonym": ["…","…","…"], "antonym": ["…","…","…"] } }
+```
+3. 실패하거나 키가 없으면 재료 없이 저장하고, 다음 앱 실행 시 재시도한다.
+
+### 10.2 세트 구성 (`QuizSetBuilder`)
+- `notes.sorted(by: savedAt)`를 20개씩 나눈다(마지막 세트는 20개 미만 허용, 0개면 "저장된 표현이 없습니다").
+
+### 10.3 문제 생성 (`QuestionGenerator`)
+- 항목별로 가능한 유형: meaning(항상), synonym(동의어와 오답 3개가 있을 때), antonym(반의어와 오답 3개가 있을 때). 가능한 유형 중 무작위로 하나를 고른다.
+- 보기 4개: 정답 1 + 오답 3. 오답 우선순위는 LLM 생성 오답 → 다른 노트 항목의 같은 필드 → 내장 기본 어휘 풀이다.
+- 불변 조건: 보기 중복 없음, 정답이 정확히 1개, 보기 위치는 무작위. 테스트를 위해 `SeededRNG`를 주입할 수 있다.
+- 문제 순서는 세트 안에서 섞는다. "틀린 것만 다시 풀기"는 `wrongNoteIds`로 새 세트를 구성한다.
+
+---
+
+## 11. 설치 만료 감지와 자동 재설치
+
+### 11.1 앱 내부 (`ProvisioningProfileReader`, `ExpiryMonitor`)
+- `Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")`를 읽는다. CMS 서명 데이터에서 `<?xml` ~ `</plist>` 구간을 잘라 `PropertyListSerialization`으로 파싱한다.
+- `ExpirationDate − CreationDate ≤ 8일` → **무료 계정**으로 판정한다. 그보다 길면 유료 계정으로 보고 알림을 표시하지 않는다.
+- 무료 계정: 앱이 실행될 때마다 기존 알림을 취소하고 다시 예약한다. 알림 시점은 만료 24시간 전과 2시간 전이다(`UNCalendarNotificationTrigger`). iPhone 알림은 iPhone이 잠겨 있으면 Watch로 미러링된다.
+- 배너: 남은 기간이 3일 이하이면 노란색, 1일 이하이면 빨간색으로 표시한다.
+- 프로필이 없으면(시뮬레이터·App Store) 아무것도 하지 않는다.
+
+### 11.2 Mac 자동 재설치 (`tools/auto-reinstall`)
+- `config.sh`: `PROJECT_DIR`, `SCHEME`, `DEVICES=("<iPhone UDID>" ...)`, `WATCH_DEVICES=(...)`, `RUN_HOUR=21`
+- `reinstall.sh` 흐름
+  1. 상태 파일(`~/Library/Application Support/ListenClear/last_install.json`)의 만료일을 확인한다. **남은 기간이 2일보다 길면 종료**한다.
+  2. `xcodegen generate`
+  3. `xcodebuild -scheme ListenClear -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath build -allowProvisioningUpdates build`
+  4. 빌드된 `.app/embedded.mobileprovision`을 `security cms -D`로 해독한다. **유효기간이 8일을 넘으면(유료 계정) `uninstall-agent.sh`를 실행해 에이전트를 해제하고 종료**한다.
+  5. `xcrun devicectl device install app --device <UDID> <ListenClear.app>` (iPhone), Watch 앱 번들은 Watch UDID로 설치한다.
+  6. 성공하면 상태 파일을 갱신하고 `osascript`로 macOS 알림을 보낸다. 실패하면 1시간 뒤 재시도(최대 6회)하고 실패 알림을 보낸다.
+- launchd: `~/Library/LaunchAgents/com.listenclear.reinstall.plist`, 매일 `RUN_HOUR`시와 재시도용 매시 정각에 실행한다(상태 파일로 중복 실행을 방지).
+- 사용자 1회성 준비 작업은 `docs/SETUP.md`에 정리한다(Xcode 로그인, 개발자 모드, 네트워크 페어링, 첫 수동 설치, 에이전트 설치).
+
+---
+
+## 12. 보안·개인정보
+- API 키는 Keychain에만 저장하고 로그·크래시 리포트에 남기지 않는다. 설정 화면에는 마지막 4자리만 보인다.
+- 클라우드로 보내는 데이터: 선택한 STT 엔진에는 오디오, 번역·LLM 제공자에는 해당 문장·표현만 보낸다.
+- 오디오·텍스트는 iPhone 로컬에만 저장하고 iCloud 백업 제외 옵션을 제공한다.
+
+---
+
+## 13. 개발 단계
+
+| 단계 | 내용 | 완료 기준 |
+|---|---|---|
+| **Phase 0** 기술 검증 | Watch 마이크 → iPhone → Deepgram/Apple → Watch 표시 + 지연 계측 + `SegmentPolicy`(균형 프리셋). 화면 꺼짐·iPhone 잠금 상태 유지 검증 | 손목을 내리고 iPhone을 잠근 상태로 10분 유지, 종단 지연 p50 측정, 쉼 없는 발화에서 확정 지연과 단위 길이 측정 |
+| Phase 1 | iPhone 세션·저장·구간 재생·엔진 전환·OpenAI 엔진 | 세션 기록과 구간 재생 동작 |
+| Phase 2 | Watch 완성(엔진 토글, 조회, 번역 보기, 오프라인 버퍼) | watchOS 10 시뮬레이터 + 실기기 동작 |
+| Phase 3 | 사전·LLM 풀이·노트·퀴즈 | ListenCore 테스트 통과 |
+| Phase 4 | 번역 3종 + 검증 | 문장 수 1:1 테스트 통과 |
+| Phase 5 | 만료 알림·자동 재설치·SETUP.md | 수동 실행으로 재설치 성공, 데이터 유지 |
+| Phase 6 | 다듬기(다크 모드, Dynamic Type, 오류 처리) | 실사용 1주 |
+
+---
+
+## 14. 테스트 전략
+- **ListenCore 단위 테스트** (`swift test`, Linux 가능)
+  - Oxford HTML 픽스처 파싱(단어, 구동사, 숙어, 결과 없음)
+  - `TranslationValidator`: 개수 불일치, 누락 id, 빈 번역, 과도하게 짧은 번역
+  - `QuizSetBuilder`: 0·3·20·21·41개
+  - `QuestionGenerator`: 보기 중복 없음, 정답 1개, 반의어 없는 항목 처리, 재료 없는 경우
+  - `ProvisioningProfileReader`: 무료(7일)/유료(365일) 샘플 프로필
+  - `AudioChunkHeader` 인코드/디코드, `SegmentTimeline` 엔진 전환 오프셋
+  - `SegmentPolicy`
+    - 0.6초 쉼으로 확정
+    - 문장부호 + 0.3초 확정
+    - 25단어 연속 발화 → 쉼표/접속사 앞에서 분할하고 `continues` 설정
+    - 구두점·접속사가 없는 긴 발화 → 단어 경계에서 분할
+    - 앞쪽 30% 이내 분할 후보 무시
+    - 1단어 병합과 1.5초 단독 확정 예외
+    - 프리셋 변경이 다음 단위부터 적용
+    - 엔진 교정 단어 중복 제거
+    - 세션 종료 시 잔여 확정
+- **iOS 단위/통합 테스트** (Mac): 엔진 이벤트 파싱(Deepgram·OpenAI JSON 샘플), DeepL 응답 매핑
+- **실기기 시나리오**: PRD 6장 성공 기준 + 계획서 검증 목록
+
+---
+
+## 15. 리스크와 대응
+| 리스크 | 영향 | 대응 |
+|---|---|---|
+| Watch 화면이 꺼지면 녹음 중단 | 핵심 기능 불가 | Phase 0에서 4.1의 1→2→3안 순서로 검증 |
+| iPhone 잠금 시 앱 일시 중단 | 중계 중단 | iPhone 오디오 세션 상시 활성(4.3), Phase 0 검증 |
+| Watch→iPhone 전송 지연·손실 | 지연 증가 | 청크 크기 튜닝, seq 기반 무음 보정, 계측 |
+| Watch 배터리 | 사용 시간 감소 | 측정 후 청크·화면 갱신 빈도 조정 |
+| Oxford 페이지 구조 변경 | 사전 실패 | 픽스처 테스트, 원문 페이지 폴백 |
+| 무료 계정 기기 수 제한 | 아내 기기 추가 불가 가능성 | 아내 설치 시점에 유료 전환 권장 |
+| 잠긴 기기에 자동 설치 실패 | 만료 | 재시도 + 사전 알림(24h/2h)으로 수동 설치 유도 |
+| 외부 API 스펙 변경 | 엔진 오류 | 엔진별 어댑터 분리, 구현 시 문서 재확인 |
+| 발화 단위가 너무 길거나 잘게 끊김 | 실시간 이해 확인 효용 저하 | `SegmentPolicy` 프리셋·사용자 지정 값, 확정 지표 계측과 CSV 분석으로 기본값 조정 |

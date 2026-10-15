@@ -1,0 +1,267 @@
+import Foundation
+
+/// 인식 엔진이 돌려준 단어 하나 (세션 타임라인 기준 초).
+public struct TimedWord: Equatable, Sendable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+
+    public init(text: String, start: Double, end: Double) {
+        self.text = text
+        self.start = start
+        self.end = end
+    }
+
+    private var trimmedTail: Substring {
+        var s = Substring(text)
+        while let last = s.last, "\"')]”’".contains(last) { s = s.dropLast() }
+        return s
+    }
+    /// `. ? ! …` 로 끝나는지
+    public var endsSentence: Bool {
+        guard let last = trimmedTail.last else { return false }
+        return ".?!…".contains(last)
+    }
+    public var endsWithComma: Bool {
+        guard let last = trimmedTail.last else { return false }
+        return ",;:".contains(last)
+    }
+    /// 소문자, 영문자와 아포스트로피만 남긴 형태
+    public var normalized: String {
+        String(text.lowercased().filter { $0.isLetter || $0 == "'" })
+    }
+}
+
+public enum SegmentPreset: String, Codable, CaseIterable, Sendable {
+    case fast, balanced, complete, custom
+    public var label: String {
+        switch self {
+        case .fast: return "빠름"
+        case .balanced: return "균형"
+        case .complete: return "문장 완결성"
+        case .custom: return "사용자 지정"
+        }
+    }
+}
+
+/// 발화 단위 확정 기준 (PRD F1-9, TRD 5.6). 모든 값은 테스트하면서 조정한다.
+public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
+    /// 이 시간 이상 쉬면 확정
+    public var pauseSec: Double
+    /// 쉬지 않고 이 시간에 도달하면 강제 분할
+    public var maxSec: Double
+    /// 쉬지 않고 이 단어 수에 도달하면 강제 분할
+    public var maxWords: Int
+    /// 문장부호로 끝난 뒤 이 시간 이상 쉬면 확정
+    public var punctPauseSec: Double = 0.3
+    /// 이보다 짧은 단위는 다음 단위와 합친다
+    public var minWords: Int = 2
+    /// 짧은 단위라도 이 시간 이상 쉬면 단독 확정
+    public var soloPauseSec: Double = 1.5
+    /// 쉼이 감지됐지만 엔진이 아직 단어를 확정하지 않았을 때 기다리는 최대 시간
+    public var engineFinalWaitSec: Double = 0.4
+    /// 강제 분할 시, 엔진 미확정(interim) 단어가 이 시간 이상 지났으면 확정된 것으로 본다
+    public var interimAgeSec: Double = 0.8
+    /// 강제 분할 위치가 단위 앞쪽 이 비율 이내이면 무시한다
+    public var minSplitFraction: Double = 0.3
+
+    public init(pauseSec: Double, maxSec: Double, maxWords: Int) {
+        self.pauseSec = pauseSec
+        self.maxSec = maxSec
+        self.maxWords = maxWords
+    }
+
+    public static let fast = SegmentPolicyConfig(pauseSec: 0.4, maxSec: 4, maxWords: 12)
+    public static let balanced = SegmentPolicyConfig(pauseSec: 0.6, maxSec: 6, maxWords: 18)
+    public static let complete = SegmentPolicyConfig(pauseSec: 0.9, maxSec: 10, maxWords: 28)
+
+    public static func preset(_ preset: SegmentPreset, custom: SegmentPolicyConfig? = nil) -> SegmentPolicyConfig {
+        switch preset {
+        case .fast: return .fast
+        case .balanced: return .balanced
+        case .complete: return .complete
+        case .custom: return custom ?? .balanced
+        }
+    }
+
+    public var summary: String {
+        "쉼 \(Self.fmt(pauseSec))초 · \(Self.fmt(maxSec))초 · \(maxWords)단어"
+    }
+    private static func fmt(_ v: Double) -> String {
+        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    }
+}
+
+public enum CommitReason: String, Codable, Sendable {
+    case punctuation, pause, maxDuration, maxWords, sessionEnd
+
+    public var label: String {
+        switch self {
+        case .punctuation: return "문장부호 + 쉼"
+        case .pause: return "쉼"
+        case .maxDuration: return "최대 시간 → 분할"
+        case .maxWords: return "최대 단어 수 → 분할"
+        case .sessionEnd: return "세션 종료"
+        }
+    }
+    public var isForcedSplit: Bool { self == .maxDuration || self == .maxWords }
+}
+
+/// 확정된 발화 단위
+public struct CommittedUnit: Equatable, Sendable, Identifiable {
+    public var id: Int { index }
+    public var index: Int
+    public var words: [TimedWord]
+    public var reason: CommitReason
+    /// 강제 분할되어 말이 이어지는 경우 true → 화면에 "…" 표시
+    public var continues: Bool
+    /// 마지막 단어가 끝난 시점부터 확정까지 걸린 시간(ms)
+    public var speechEndToCommitMs: Int
+    public var config: SegmentPolicyConfig
+
+    public var text: String { words.map(\.text).joined(separator: " ") }
+    public var start: Double { words.first?.start ?? 0 }
+    public var end: Double { words.last?.end ?? 0 }
+    public var duration: Double { end - start }
+}
+
+/// 단어 스트림과 무음 신호로 발화 단위를 확정한다 (TRD 5.6).
+///
+/// - 엔진이 확정한 단어는 `appendFinal`, 아직 바뀔 수 있는 단어는 `setInterim`으로 넣는다.
+/// - 오디오 청크가 들어올 때마다(약 100ms) `evaluate`를 호출한다.
+///   `silentSince`는 무음이 시작된 타임라인 시각이고, 말소리가 있으면 nil이다.
+/// - 설정 변경은 다음 단위부터 적용된다.
+public final class SegmentPolicy {
+    public static let splitConjunctions: Set<String> = [
+        "and", "but", "so", "because", "which", "that", "when", "if", "or",
+        "then", "while", "although", "though", "where", "since", "unless"
+    ]
+
+    public private(set) var config: SegmentPolicyConfig
+    private var pendingConfig: SegmentPolicyConfig?
+    private var stable: [TimedWord] = []
+    private var interim: [TimedWord] = []
+    private var committedUntil: Double = -.infinity
+    private var nextIndex = 0
+    private let overlapTolerance = 0.05
+
+    public init(config: SegmentPolicyConfig = .balanced) {
+        self.config = config
+    }
+
+    /// 아직 확정되지 않은 단어 (화면의 흐린 글씨)
+    public var openWords: [TimedWord] { stable + interim }
+    public var hasOpenUnit: Bool { !stable.isEmpty || !interim.isEmpty }
+
+    public func setConfig(_ newConfig: SegmentPolicyConfig) {
+        if hasOpenUnit {
+            pendingConfig = newConfig
+        } else {
+            config = newConfig
+            pendingConfig = nil
+        }
+    }
+
+    /// 엔진이 확정한 단어를 추가한다. 이미 확정한 구간과 겹치는 단어는 버린다.
+    public func appendFinal(_ words: [TimedWord]) {
+        let lastStableEnd = stable.last?.end ?? committedUntil
+        let fresh = words.filter {
+            $0.start >= committedUntil - overlapTolerance && $0.start >= lastStableEnd - overlapTolerance
+        }
+        stable.append(contentsOf: fresh)
+        let boundary = stable.last?.end ?? committedUntil
+        interim.removeAll { $0.start < boundary - overlapTolerance }
+    }
+
+    /// 엔진의 현재 가설(아직 바뀔 수 있는 단어)로 교체한다.
+    public func setInterim(_ words: [TimedWord]) {
+        let boundary = max(committedUntil, stable.last?.end ?? -.infinity)
+        interim = words.filter { $0.start >= boundary - overlapTolerance }
+    }
+
+    public func evaluate(now: Double, silentSince: Double?) -> [CommittedUnit] {
+        var committed: [CommittedUnit] = []
+        while let unit = evaluateOnce(now: now, silentSince: silentSince) {
+            committed.append(unit)
+        }
+        return committed
+    }
+
+    /// 세션 종료: 남은 단어를 모두 확정한다.
+    public func flush(now: Double) -> [CommittedUnit] {
+        let all = openWords
+        guard let last = all.last else { return [] }
+        return [commit(count: all.count, reason: .sessionEnd, continues: false, now: now, speechEnd: last.end)]
+    }
+
+    // MARK: - 판정
+
+    private func evaluateOnce(now: Double, silentSince: Double?) -> CommittedUnit? {
+        let all = openWords
+        guard let first = all.first, let last = all.last else { return nil }
+        let c = config
+
+        let gap: Double = silentSince.map { max(0, now - max($0, last.end)) } ?? 0
+        let longEnough = all.count >= c.minWords || gap >= c.soloPauseSec
+
+        // ① 문장부호 + 짧은 쉼
+        if last.endsSentence, gap >= c.punctPauseSec, longEnough,
+           interim.isEmpty || gap >= c.punctPauseSec + c.engineFinalWaitSec {
+            return commit(count: all.count, reason: .punctuation, continues: false, now: now, speechEnd: last.end)
+        }
+        // ② 쉼
+        if gap >= c.pauseSec, longEnough,
+           interim.isEmpty || gap >= c.pauseSec + c.engineFinalWaitSec {
+            return commit(count: all.count, reason: .pause, continues: false, now: now, speechEnd: last.end)
+        }
+        // ③ 최대 길이 강제 분할
+        let overWords = all.count >= c.maxWords
+        let overTime = last.end - first.start >= c.maxSec
+        guard overWords || overTime else { return nil }
+        let agedInterim = interim.prefix { $0.end <= now - c.interimAgeSec }
+        let committableCount = stable.count + agedInterim.count
+        guard committableCount >= c.minWords else { return nil }
+        let n = splitCount(all: all, committableCount: committableCount)
+        return commit(count: n, reason: overWords ? .maxWords : .maxDuration,
+                      continues: true, now: now, speechEnd: all[n - 1].end)
+    }
+
+    /// 강제 분할 시 앞쪽 단위에 넣을 단어 수.
+    /// 1순위: 가장 뒤쪽의 문장부호·쉼표 뒤, 2순위: 가장 뒤쪽의 접속사 앞, 없으면 확정 가능한 단어 전체.
+    func splitCount(all: [TimedWord], committableCount: Int) -> Int {
+        let minK = max(config.minWords, Int((Double(committableCount) * config.minSplitFraction).rounded(.up)))
+        let maxK = min(committableCount, all.count - 1)
+        guard maxK >= minK else { return committableCount }
+        let range = stride(from: maxK, through: minK, by: -1)
+        if let k = range.first(where: { all[$0 - 1].endsWithComma || all[$0 - 1].endsSentence }) {
+            return k
+        }
+        if let k = range.first(where: { Self.splitConjunctions.contains(all[$0].normalized) }) {
+            return k
+        }
+        return committableCount
+    }
+
+    private func commit(count n: Int, reason: CommitReason, continues: Bool, now: Double, speechEnd: Double) -> CommittedUnit {
+        let words = Array(openWords.prefix(n))
+        let fromStable = min(n, stable.count)
+        stable.removeFirst(fromStable)
+        interim.removeFirst(n - fromStable)
+        committedUntil = words.last?.end ?? committedUntil
+
+        let unit = CommittedUnit(
+            index: nextIndex,
+            words: words,
+            reason: reason,
+            continues: continues,
+            speechEndToCommitMs: max(0, Int(((now - speechEnd) * 1000).rounded())),
+            config: config
+        )
+        nextIndex += 1
+        if let pendingConfig {
+            config = pendingConfig
+            self.pendingConfig = nil
+        }
+        return unit
+    }
+}

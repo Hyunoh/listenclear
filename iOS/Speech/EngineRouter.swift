@@ -1,0 +1,81 @@
+import Foundation
+import ListenCore
+
+/// 현재 엔진을 관리하고, 세션 도중 전환·자동 폴백을 처리한다 (PRD F2).
+@MainActor
+final class EngineRouter {
+    private(set) var current: TranscriptionEngine?
+    /// 엔진 시작·전환 중에 들어온 오디오. 시작이 끝나면 순서대로 넣어 타임라인이 어긋나지 않게 한다.
+    private var backlog: [[Int16]] = []
+    private var isStarting = false
+    private let maxBacklogChunks = 600   // 100ms × 600 = 60초
+    var onEvent: ((EngineEvent) -> Void)?
+    /// 엔진이 바뀌거나 폴백했을 때 사용자에게 보여줄 안내
+    var onNotice: ((String) -> Void)?
+    var onEngineChanged: ((EngineKind) -> Void)?
+
+    func makeEngine(_ kind: EngineKind) throws -> TranscriptionEngine {
+        switch kind {
+        case .apple:
+            return AppleSpeechEngine()
+        case .deepgram:
+            guard let key = KeychainStore.get(.deepgram) else { throw EngineError.missingAPIKey("Deepgram") }
+            return DeepgramEngine(apiKey: key)
+        case .openai:
+            throw EngineError.unsupported("OpenAI 실시간 전사는 Phase 1에서 지원합니다.")
+        }
+    }
+
+    /// 요청한 엔진으로 시작하고, 실패하면 Apple 온디바이스로 폴백한다.
+    func start(_ kind: EngineKind, timelineOffset: Double, allowFallback: Bool) async {
+        isStarting = true
+        defer {
+            isStarting = false
+            backlog.removeAll()
+        }
+        do {
+            try await startEngine(kind, timelineOffset: timelineOffset)
+        } catch {
+            onNotice?(error.localizedDescription)
+            guard allowFallback, kind != .apple else { return }
+            do {
+                try await startEngine(.apple, timelineOffset: timelineOffset)
+                onNotice?("Apple 온디바이스 엔진으로 전환했습니다.")
+            } catch {
+                onNotice?("인식 엔진을 시작하지 못했습니다: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func switchTo(_ kind: EngineKind, timelineOffset: Double, allowFallback: Bool) async {
+        isStarting = true   // 이전 엔진을 닫는 동안 들어오는 오디오도 새 엔진용으로 모아 둔다
+        await stop()
+        await start(kind, timelineOffset: timelineOffset, allowFallback: allowFallback)
+    }
+
+    func feed(_ samples: [Int16]) {
+        if let current {
+            current.feed(samples)
+        } else if isStarting, backlog.count < maxBacklogChunks {
+            backlog.append(samples)
+        }
+    }
+
+    func stop() async {
+        guard let engine = current else { return }
+        current = nil
+        await engine.finish()
+    }
+
+    private func startEngine(_ kind: EngineKind, timelineOffset: Double) async throws {
+        let engine = try makeEngine(kind)
+        engine.onEvent = { [weak self] event in
+            Task { @MainActor in self?.onEvent?(event) }
+        }
+        try await engine.start(timelineOffset: timelineOffset)
+        backlog.forEach { engine.feed($0) }
+        backlog.removeAll()
+        current = engine
+        onEngineChanged?(kind)
+    }
+}

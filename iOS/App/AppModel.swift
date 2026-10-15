@@ -1,0 +1,303 @@
+import Foundation
+import Combine
+import ListenCore
+
+/// iPhone 앱의 중심: 오디오 입력(Watch 또는 iPhone) → 인식 엔진 → 발화 단위 확정 → 화면·Watch 전송.
+@MainActor
+final class AppModel: ObservableObject {
+    let settings = AppSettings()
+    let connectivity = PhoneSessionManager()
+    private let router = EngineRouter()
+    private let phoneMic = PhoneMicSource()
+    private var policy = SegmentPolicy()
+    private var writer: AudioFileWriter?
+    private var cancellables: Set<AnyCancellable> = []
+
+    // MARK: 화면 상태
+    @Published private(set) var isRecording = false
+    @Published private(set) var isFinishing = false
+    /// Watch 대기 모드: iPhone 오디오 세션을 유지해 잠금 상태에서도 Watch 명령을 받을 수 있게 한다
+    @Published private(set) var standby = false
+    @Published private(set) var activeEngine: EngineKind?
+    @Published private(set) var currentSource: InputSource = .watch
+    @Published private(set) var units: [CommittedUnit] = []
+    @Published private(set) var openText = ""
+    @Published var notice: String?
+    @Published private(set) var watchReachable = false
+    @Published private(set) var timeline: Double = 0
+    @Published private(set) var engineLatency = LatencyStats()
+    @Published private(set) var lastCSV: URL?
+    @Published private(set) var droppedChunks = 0
+
+    // MARK: 내부 상태
+    private var sessionID: String?
+    private var samplesReceived = 0
+    private var lastSeq: UInt32?
+    private var silentSince: Double?
+    private var chunkLog: [(timelineEnd: Double, captureTime: Double, receivedAt: Double)] = []
+    private var lastEcho: Double?
+    private var lastWatchSend: Double = 0
+    private var watchSendScheduled = false
+
+    var segmentStats: SegmentStats { SegmentStats(units: units) }
+
+    init() {
+        connectivity.onMessage = { [weak self] message in self?.handle(message) }
+        connectivity.onAudio = { [weak self] chunk, receivedAt in self?.receiveWatchChunk(chunk, receivedAt: receivedAt) }
+        connectivity.onReachabilityChange = { [weak self] reachable in
+            self?.watchReachable = reachable
+            if reachable { self?.sendState() }
+        }
+        connectivity.activate()
+
+        router.onEvent = { [weak self] event in self?.handleEngine(event) }
+        router.onNotice = { [weak self] text in self?.notice = text; self?.sendState() }
+        router.onEngineChanged = { [weak self] kind in self?.activeEngine = kind; self?.sendState() }
+
+        phoneMic.onChunk = { [weak self] samples, captureTime in
+            Task { @MainActor in self?.receivePhoneChunk(samples, captureTime: captureTime) }
+        }
+
+        // 발화 구분 설정이 바뀌면 다음 단위부터 적용 (PRD F1-11)
+        settings.objectWillChange
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.policy.setConfig(self.settings.segmentConfig)
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - 세션 제어
+
+    func startSession(source: InputSource) {
+        guard !isRecording, !isFinishing else { return }
+        currentSource = source
+        notice = nil
+        units = []
+        openText = ""
+        samplesReceived = 0
+        timeline = 0
+        lastSeq = nil
+        silentSince = nil
+        chunkLog = []
+        lastEcho = nil
+        droppedChunks = 0
+        engineLatency.reset()
+        lastCSV = nil
+        policy = SegmentPolicy(config: settings.segmentConfig)
+
+        let id = SessionArchive.newSessionID()
+        sessionID = id
+        writer = try? AudioFileWriter(url: SessionArchive.audioURL(for: id))
+
+        do {
+            phoneMic.mode = source == .phone ? .stream : .keepAlive
+            try phoneMic.start()
+        } catch {
+            notice = "iPhone 오디오를 시작하지 못했습니다. iPhone에서 앱을 열고 ‘Watch 대기 모드’를 켠 뒤 다시 시도해 주세요. (\(error.localizedDescription))"
+            if source == .phone {
+                sendState()
+                return
+            }
+        }
+
+        isRecording = true
+        sendState()
+        let engine = settings.engine
+        let fallback = settings.autoFallback
+        Task { await router.start(engine, timelineOffset: 0, allowFallback: fallback) }
+    }
+
+    func stopSession() {
+        guard isRecording else { return }
+        isRecording = false
+        isFinishing = true
+        if standby {
+            phoneMic.mode = .keepAlive
+        } else {
+            phoneMic.stop()
+        }
+        sendState()
+        Task {
+            await router.stop()   // 마지막 결과를 받은 뒤 닫힌다
+            units += policy.flush(now: timeline)
+            openText = ""
+            writer = nil
+            if let id = sessionID {
+                lastCSV = SessionArchive.saveCSV(units, id: id)
+            }
+            isFinishing = false
+            activeEngine = nil
+            sendTranscript()
+            sendState()
+        }
+    }
+
+    func toggleRecording() {
+        isRecording ? stopSession() : startSession(source: settings.inputSource)
+    }
+
+    func setStandby(_ on: Bool) {
+        standby = on
+        if on {
+            do {
+                if !phoneMic.isRunning { phoneMic.mode = .keepAlive }
+                try phoneMic.start()
+            } catch {
+                notice = "대기 모드를 켜지 못했습니다: \(error.localizedDescription)"
+                standby = false
+            }
+        } else if !isRecording {
+            phoneMic.stop()
+        }
+    }
+
+    /// Phase 0에서는 Apple ↔ Deepgram 사이를 전환한다 (OpenAI는 Phase 1)
+    func cycleEngine() {
+        let options: [EngineKind] = [.apple, .deepgram]
+        let current = activeEngine ?? settings.engine
+        let next = options[((options.firstIndex(of: current) ?? 0) + 1) % options.count]
+        switchEngine(next)
+    }
+
+    func switchEngine(_ kind: EngineKind) {
+        settings.engine = kind
+        guard isRecording else { sendState(); return }
+        let offset = timeline
+        let fallback = settings.autoFallback
+        Task { await router.switchTo(kind, timelineOffset: offset, allowFallback: fallback) }
+    }
+
+    // MARK: - 오디오 입력
+
+    private func receiveWatchChunk(_ chunk: AudioChunk, receivedAt: Double) {
+        guard isRecording, currentSource == .watch else { return }
+        if let last = lastSeq {
+            if chunk.seq > last + 1 {
+                // 유실된 청크는 무음으로 채워 타임라인을 보존한다
+                let missing = Int(chunk.seq - last - 1)
+                droppedChunks += missing
+                let fill = [Int16](repeating: 0, count: min(missing, 50) * chunk.samples.count)
+                ingest(fill, captureTime: chunk.captureTime, receivedAt: receivedAt)
+            } else if chunk.seq <= last {
+                lastSeq = nil   // Watch가 새로 시작해 번호가 초기화된 경우
+            }
+        }
+        lastSeq = chunk.seq
+        ingest(chunk.samples, captureTime: chunk.captureTime, receivedAt: receivedAt)
+    }
+
+    private func receivePhoneChunk(_ samples: [Int16], captureTime: Double) {
+        guard isRecording, currentSource == .phone else { return }
+        ingest(samples, captureTime: captureTime, receivedAt: captureTime)
+    }
+
+    private func ingest(_ samples: [Int16], captureTime: Double, receivedAt: Double) {
+        let chunkStart = Double(samplesReceived) / AudioChunk.sampleRate
+        samplesReceived += samples.count
+        timeline = Double(samplesReceived) / AudioChunk.sampleRate
+
+        writer?.write(samples)
+        router.feed(samples)
+
+        if AudioLevel.rmsDBFS(samples) < settings.silenceThresholdDB {
+            if silentSince == nil { silentSince = chunkStart }
+        } else {
+            silentSince = nil
+        }
+
+        chunkLog.append((timeline, captureTime, receivedAt))
+        if chunkLog.count > 600 { chunkLog.removeFirst(chunkLog.count - 600) }
+        evaluate()
+    }
+
+    // MARK: - 엔진 결과
+
+    private func handleEngine(_ event: EngineEvent) {
+        guard isRecording || isFinishing else { return }
+        switch event {
+        case .final(let words, let audioEnd):
+            policy.appendFinal(words)
+            noteLatency(audioEnd: audioEnd)
+        case .interim(let words, let audioEnd):
+            policy.setInterim(words)
+            noteLatency(audioEnd: audioEnd)
+        case .error(let message):
+            notice = message
+            if isRecording, settings.autoFallback, activeEngine != .apple {
+                let offset = timeline
+                Task {
+                    await router.switchTo(.apple, timelineOffset: offset, allowFallback: false)
+                    notice = "\(message) → Apple 온디바이스로 전환했습니다."
+                }
+            }
+        }
+        evaluate()
+    }
+
+    /// 결과가 반영한 오디오의 끝을 포함하는 청크를 찾아, iPhone 내부 지연을 기록하고
+    /// 그 청크의 Watch 캡처 시각을 Watch에 되돌려 보낸다(종단 지연 계측, TRD 5.5).
+    private func noteLatency(audioEnd: Double) {
+        guard let entry = chunkLog.last(where: { $0.timelineEnd <= audioEnd + 0.05 }) else { return }
+        engineLatency.add((ProcessInfo.processInfo.systemUptime - entry.receivedAt) * 1000)
+        if currentSource == .watch { lastEcho = entry.captureTime }
+    }
+
+    private func evaluate() {
+        let committed = policy.evaluate(now: timeline, silentSince: silentSince)
+        if !committed.isEmpty { units += committed }
+        openText = policy.openWords.map(\.text).joined(separator: " ")
+        scheduleWatchUpdate()
+    }
+
+    // MARK: - Watch 전송
+
+    private func scheduleWatchUpdate() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let interval = 0.12
+        if now - lastWatchSend >= interval {
+            sendTranscript()
+        } else if !watchSendScheduled {
+            watchSendScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + interval) { [weak self] in
+                self?.watchSendScheduled = false
+                self?.sendTranscript()
+            }
+        }
+    }
+
+    private func sendTranscript() {
+        lastWatchSend = ProcessInfo.processInfo.systemUptime
+        let recent = units.suffix(4).map {
+            TranscriptPayload.Unit(id: $0.index, text: $0.text, reason: $0.reason.rawValue, continues: $0.continues)
+        }
+        connectivity.send(.transcript(TranscriptPayload(units: recent, interim: openText, echoCaptureTime: lastEcho)))
+    }
+
+    private func sendState() {
+        let state = WCMessage.sessionState(SessionStatePayload(
+            isRecording: isRecording,
+            engine: activeEngine ?? settings.engine,
+            inputSource: currentSource,
+            preset: settings.segmentPreset.rawValue,
+            notice: notice
+        ))
+        connectivity.send(state)
+        connectivity.updateContext(state)
+    }
+
+    private func handle(_ message: WCMessage) {
+        switch message {
+        case .sessionStart(let payload):
+            startSession(source: payload.inputSource)
+        case .sessionStop:
+            stopSession()
+        case .engineSet(let payload):
+            switchEngine(payload.engine)
+        default:
+            break
+        }
+    }
+}
