@@ -17,3 +17,6 @@ iOS/Info.plist
 Watch/Info.plist
 
 .DS_Store
+
+# XcodeGen이 생성하는 권한 파일
+Watch/ListenClearWatch.entitlements

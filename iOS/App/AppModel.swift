@@ -188,7 +188,9 @@ final class AppModel: ObservableObject {
                 let fill = [Int16](repeating: 0, count: min(missing, 50) * chunk.samples.count)
                 ingest(fill, captureTime: chunk.captureTime, receivedAt: receivedAt)
             } else if chunk.seq <= last {
-                lastSeq = nil   // Watch가 새로 시작해 번호가 초기화된 경우
+                // 번호가 0이면 Watch가 새로 시작한 것, 아니면 늦게·중복으로 도착한 청크라 버린다
+                guard chunk.seq == 0 else { return }
+                lastSeq = nil
             }
         }
         lastSeq = chunk.seq

@@ -71,9 +71,15 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(LC_BUNDLE_ID)
         UIBackgroundModes: [audio]
-        # 녹음 중 앱을 화면 맨 앞에 유지하는 확장 실행 세션 유형 (Watch/App/ScreenKeeper.swift)
-        WKBackgroundModes: [mindfulness]
+        # 녹음 중 화면이 어두워져도 실행을 유지: 운동 세션(1순위), 확장 실행 세션(대안) — Watch/App/ScreenKeeper.swift
+        WKBackgroundModes: [workout-processing, mindfulness]
         NSMicrophoneUsageDescription: 들린 영어를 받아 적기 위해 Watch 마이크를 사용합니다.
+        NSHealthShareUsageDescription: 녹음 중 화면이 꺼져도 받아쓰기를 계속하기 위해 운동 세션을 사용합니다. 건강 데이터는 읽지 않습니다.
+        NSHealthUpdateUsageDescription: 녹음 중 화면이 꺼져도 받아쓰기를 계속하기 위해 운동 세션을 사용합니다. 운동 기록은 저장하지 않습니다.
+    entitlements:
+      path: Watch/ListenClearWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).watchkitapp

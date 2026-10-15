@@ -41,21 +41,27 @@ final class WatchModel: ObservableObject {
         connectivity.onReachabilityChange = { [weak self] reachable in
             guard let self else { return }
             if self.phoneReachable != reachable { self.log(reachable ? "iPhone 연결됨" : "iPhone 연결 끊김") }
+            if reachable { self.connectivity.flushAudio() }
             self.phoneReachable = reachable
             self.linkStatus = self.connectivity.statusText
         }
-        // 오디오 스레드에서 바로 전송한다 (메인 스레드를 거치는 지연을 피한다)
+        // 오디오 스레드에서 바로 전송 대기열에 넣는다 (메인 스레드를 거치는 지연을 피한다)
         let connectivity = self.connectivity
-        mic.onChunk = { [weak self] chunk in
-            connectivity.sendAudio(chunk) {
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.sendFailures += 1
-                    if [1, 50, 300].contains(self.sendFailures) {
-                        self.log("오디오 전송 실패 \(self.sendFailures)회 (\(self.connectivity.statusText))")
-                    }
+        mic.onChunk = { chunk in connectivity.enqueueAudio(chunk) }
+        connectivity.onAudioSendError = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.sendFailures += 1
+                if [1, 50, 300].contains(self.sendFailures) {
+                    self.log("오디오 전송 실패 \(self.sendFailures)회")
                 }
             }
+        }
+        connectivity.onAudioDropped = { [weak self] count in
+            Task { @MainActor in self?.log("보관 한도(60초) 초과로 오디오 \(count)개 버림") }
+        }
+        connectivity.onBacklogFlushed = { [weak self] count in
+            Task { @MainActor in self?.log("끊긴 동안 보관한 오디오 \(count)개 전송") }
         }
         mic.onEvent = { [weak self] text in self?.log(text) }
         mic.onInterruptionEnded = { [weak self] in self?.resumeIfNeeded(reason: "오디오 중단 후") }
@@ -162,6 +168,7 @@ final class WatchModel: ObservableObject {
     /// Watch 쪽 녹음 상태만 정리한다 (iPhone에 알리지 않음)
     private func endLocalRecording(reason: String) {
         mic.stop()
+        connectivity.clearAudioBacklog()
         screenKeeper.end()
         isRecording = false
         startedAt = nil

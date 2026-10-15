@@ -17,10 +17,57 @@ final class WatchSessionManager: NSObject, WCSessionDelegate {
 
     var isReachable: Bool { session.activationState == .activated && session.isReachable }
 
-    /// 오디오 청크 전송. 실패 횟수는 지연·유실 진단용으로 센다.
-    func sendAudio(_ chunk: AudioChunk, onError: @escaping () -> Void) {
-        guard isReachable else { onError(); return }
-        session.sendMessageData(chunk.encoded(), replyHandler: nil) { _ in onError() }
+    // MARK: - 오디오 전송 (끊긴 동안 보관했다가 다시 연결되면 순서대로 보냄)
+
+    private let audioQueue = DispatchQueue(label: "listenclear.watch.audio-send")
+    private var audioBacklog: [AudioChunk] = []
+    /// 100ms × 600 = 최대 60초 보관
+    private let maxBacklog = 600
+    /// 전송 실패 (임의 스레드에서 호출)
+    var onAudioSendError: (() -> Void)?
+    /// 보관 한도를 넘어 버린 청크 수 (임의 스레드에서 호출)
+    var onAudioDropped: ((Int) -> Void)?
+    /// 보관했던 청크를 보낸 개수 (임의 스레드에서 호출)
+    var onBacklogFlushed: ((Int) -> Void)?
+
+    /// 오디오 스레드에서 호출된다. 통신할 수 없으면 보관하고, 보관분이 있으면 순서를 지키기 위해 뒤에 붙인다.
+    func enqueueAudio(_ chunk: AudioChunk) {
+        audioQueue.async {
+            if self.isReachable && self.audioBacklog.isEmpty {
+                self.transmit(chunk)
+            } else {
+                self.audioBacklog.append(chunk)
+                if self.audioBacklog.count > self.maxBacklog {
+                    let overflow = self.audioBacklog.count - self.maxBacklog
+                    self.audioBacklog.removeFirst(overflow)
+                    self.onAudioDropped?(overflow)
+                }
+                if self.isReachable { self.flushLocked() }
+            }
+        }
+    }
+
+    /// 다시 연결되었을 때 보관분을 보낸다
+    func flushAudio() {
+        audioQueue.async { self.flushLocked() }
+    }
+
+    func clearAudioBacklog() {
+        audioQueue.async { self.audioBacklog.removeAll() }
+    }
+
+    private func flushLocked() {
+        guard isReachable, !audioBacklog.isEmpty else { return }
+        let items = audioBacklog
+        audioBacklog.removeAll()
+        items.forEach(transmit)
+        onBacklogFlushed?(items.count)
+    }
+
+    private func transmit(_ chunk: AudioChunk) {
+        session.sendMessageData(chunk.encoded(), replyHandler: nil) { [weak self] _ in
+            self?.onAudioSendError?()
+        }
     }
 
     func send(_ message: WCMessage) {
