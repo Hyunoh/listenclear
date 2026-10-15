@@ -56,6 +56,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1"
+        # 앱 아이콘: iOS/Resources/Assets.xcassets/AppIcon (시안 B, docs/design/app-icon)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   ListenClearWatch:
     type: application
@@ -87,3 +89,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).watchkitapp
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "4"
+        # 앱 아이콘: Watch/Resources/Assets.xcassets/AppIcon (원형 마스크용 Watch 전용 시안)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
