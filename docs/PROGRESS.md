@@ -1,6 +1,6 @@
 # ListenClear 진행 기록 (작업 이어 하기용)
 
-> 마지막 갱신: 2026-10-16
+> 마지막 갱신: 2026-10-16 · 현재 상태: **기본 기능 완성, 사용자가 실사용 중.** 추가하고 싶은 기능이 생기면 새 세션에서 이어서 작업한다.
 > 다음 세션은 이 문서와 `CLAUDE.md`, `docs/PRD.md`, `docs/TRD.md`를 먼저 읽고 시작한다.
 
 ## 사용자·환경
@@ -29,6 +29,7 @@
 - 설치 안내는 `./tools/setup-mac.sh --skip-tests` 한 줄로 한다 (빌드 실패 시 설치 전에 멈추고 로그를 보여 줌)
 
 - Phase 5: 앱 만료 알림, 자동 재설치 켜기(install-agent.sh), `reinstall.sh --force` 무인 재설치 (2026-10-16 확인)
+- 앱 아이콘: Claude Design 시안 B(말풍선 속 파형과 글), iPhone·Watch 각각 (`iOS|Watch/Resources/Assets.xcassets/AppIcon`, 원본 `docs/design/app-icon`)
 
 ## 아직 확인 못 한 것
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (2026-10-16 설치 기준, 약 10월 21~23일에 Mac 알림·`build/auto-reinstall.log` 확인)
@@ -37,3 +38,26 @@
 - OpenAI 음성 인식 엔진 (Phase 1 마지막 항목)
 - Anthropic 키를 넣으면: 사전에 없는 표현의 AI 풀이 확인 (선택 사항)
 - 보류된 실기기 테스트: 30분 배터리 소모, 실제 대화 사용
+- 아내 iPhone·Watch(watchOS 10.6.2) 설치 (무료 계정은 기기 수 제한 → 유료 계정 전환 검토)
+
+## 새 세션에서 이어 하는 법
+- 사용자: Claude Code에서 이 저장소(Hyunoh/listenclear)를 열고 "docs/PROGRESS.md 읽고 이어서 ○○ 기능 추가해 줘"처럼 요청한다.
+- Claude: 이 문서 → `CLAUDE.md` → 필요한 부분의 `docs/PRD.md`·`docs/TRD.md` 순으로 읽는다. 코드를 바꾸면 커밋·푸시하고, 사용자에게 Mac에서 `git pull` → `./tools/setup-mac.sh --skip-tests` 한 줄로 설치를 안내한다. 확인된 내용은 이 문서에 반영한다.
+
+## 코드 위치 요약
+| 기능 | 파일 |
+|---|---|
+| 앱 중심(녹음·인식·확정·번역·Watch 통신) | `iOS/App/AppModel.swift` |
+| 발화 구분 규칙 | `Packages/ListenCore/Sources/ListenCore/Transcript/SegmentPolicy.swift` |
+| 인식 엔진 | `iOS/Speech/` (Deepgram·Apple·EngineRouter) |
+| Watch↔iPhone 메시지 | `Packages/ListenCore/Sources/ListenCore/Protocol/WCMessage.swift` |
+| Watch 화면·상태 | `Watch/Views/RecordView.swift`, `Watch/Views/WordLookupView.swift`, `Watch/App/WatchModel.swift` |
+| 실시간·기록·노트·퀴즈 화면 | `iOS/UI/` (LiveTranscriptView, SessionDetailView, NotesView, QuizView, DictionarySheet) |
+| 다시 듣기 | `iOS/Audio/SegmentPlayer.swift`, `iOS/UI/PlaybackControls.swift` |
+| 번역(DeepL) | `iOS/Translation/TranslationService.swift`, ListenCore `Translation/` |
+| 사전(Oxford)·AI 풀이·Thesaurus | `iOS/Dictionary/`, ListenCore `Dictionary/`·`Thesaurus/` |
+| 퀴즈 출제 | ListenCore `Quiz/Quiz.swift` |
+| 만료 알림·자동 재설치 | `iOS/App/ExpiryNotifier.swift`, `tools/auto-reinstall/` |
+| 설정 | `iOS/Settings/` |
+| 빌드·설치 | `tools/setup-mac.sh`, `project.yml` |
+
