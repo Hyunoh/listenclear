@@ -422,17 +422,15 @@ final class SegmentPolicy {
 - 배너: 남은 기간이 3일 이하이면 노란색, 1일 이하이면 빨간색으로 표시한다.
 - 프로필이 없으면(시뮬레이터·App Store) 아무것도 하지 않는다.
 
-### 11.2 Mac 자동 재설치 (`tools/auto-reinstall`)
-- `config.sh`: `PROJECT_DIR`, `SCHEME`, `DEVICES=("<iPhone UDID>" ...)`, `WATCH_DEVICES=(...)`, `RUN_HOUR=21`
-- `reinstall.sh` 흐름
-  1. 상태 파일(`~/Library/Application Support/ListenClear/last_install.json`)의 만료일을 확인한다. **남은 기간이 2일보다 길면 종료**한다.
-  2. `xcodegen generate`
-  3. `xcodebuild -scheme ListenClear -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath build -allowProvisioningUpdates build`
-  4. 빌드된 `.app/embedded.mobileprovision`을 `security cms -D`로 해독한다. **유효기간이 8일을 넘으면(유료 계정) `uninstall-agent.sh`를 실행해 에이전트를 해제하고 종료**한다.
-  5. `xcrun devicectl device install app --device <UDID> <ListenClear.app>` (iPhone), Watch 앱 번들은 Watch UDID로 설치한다.
-  6. 성공하면 상태 파일을 갱신하고 `osascript`로 macOS 알림을 보낸다. 실패하면 1시간 뒤 재시도(최대 6회)하고 실패 알림을 보낸다.
-- launchd: `~/Library/LaunchAgents/com.listenclear.reinstall.plist`, 매일 `RUN_HOUR`시와 재시도용 매시 정각에 실행한다(상태 파일로 중복 실행을 방지).
-- 사용자 1회성 준비 작업은 `docs/SETUP.md`에 정리한다(Xcode 로그인, 개발자 모드, 네트워크 페어링, 첫 수동 설치, 에이전트 설치).
+### 11.2 Mac 자동 재설치 (`tools/auto-reinstall`, 2026-10-16 구현)
+- 앱 내부 알림 구현: `ListenCore/Provisioning/ExpiryReminder`(일정 계산·테스트), iPhone `ExpiryNotifier`(앱 시작 시 `expiry.*` 알림 재예약, 앱을 보고 있을 때도 배너), 설정 > 설치 만료(만료 일시·예약된 알림·‘알림 미리 보기 (5초 뒤)’).
+- `setup-mac.sh`가 설치에 성공하면 실제 설치한 앱의 서명 정보를 `build/installed-iphone.mobileprovision`, `build/installed-watch.mobileprovision`으로 남긴다. `LC_NONINTERACTIVE=1`이면 아무것도 묻지 않고(키는 Mac 키체인 값만 사용) 끝난 뒤 앱을 실행하지 않는다. 키 입력을 Enter로 건너뛰면 `build/.no-key-<서비스>`로 기억해 다시 묻지 않는다(`--reset-…`으로 다시 물음).
+- `reinstall.sh`: 설치 기록(없으면 마지막 빌드 결과물)의 만료일을 `security cms -D` + `plutil`로 읽는다.
+  - 유효기간 > 8일 → 유료 계정 → `uninstall-agent.sh`로 스스로 해제, Mac 알림.
+  - iPhone 앱 남은 기간 ≤ 2일 → `setup-mac.sh --skip-tests`, Watch만 ≤ 2일 → `--watch-only`.
+  - 그 밖에는 할 일 없음. 결과는 `build/auto-reinstall.log`와 `osascript` 알림. 실패해도 다음 주기에 다시 시도(만료 전 2일 동안 약 8번 기회). 잠금 디렉터리로 중복 실행 방지. `--force`로 즉시 재설치.
+- `install-agent.sh`: `~/Library/LaunchAgents/com.listenclear.reinstall.plist` 등록(`StartInterval` 6시간, `RunAtLoad`, PATH 지정) 후 `launchctl bootstrap gui/<uid>`. `uninstall-agent.sh`로 해제.
+- 조건: 그 시각에 Mac이 켜져 있고 로그인 상태(잠자기 중이면 깨어난 뒤 실행), iPhone·Watch가 같은 Wi-Fi. 기기 잠김 등으로 실패하면 다음 주기에 다시 시도한다.
 
 ---
 

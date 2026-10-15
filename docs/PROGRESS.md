@@ -28,11 +28,13 @@
 - 사용자 결정: 동의어·반의어에 유료 AI(Claude)를 쓰지 않는다 → Thesaurus.com 사용
 - 설치 안내는 `./tools/setup-mac.sh --skip-tests` 한 줄로 한다 (빌드 실패 시 설치 전에 멈추고 로그를 보여 줌)
 
-## 아직 확인 못 한 것
-- 없음
+## 아직 확인 못 한 것 (2026-10-16 Phase 5 구현)
+1. iPhone 설정 탭 > 설치 만료: 만료 일시·예약된 알림 2개 표시, ‘알림 미리 보기 (5초 뒤)’ 알림 (잠금 상태면 Watch에도)
+2. `./tools/auto-reinstall/install-agent.sh` 실행 → 켜짐 안내, `build/auto-reinstall.log`에 "할 일 없음" 기록
+3. `./tools/auto-reinstall/reinstall.sh --force` → 묻는 것 없이 재설치, Mac 알림 "자동 재설치 완료"
+4. 실제 만료 2일 전 자동 재설치 (며칠 뒤 확인)
 
 ## 남은 작업 (다음 순서 후보)
 - OpenAI 음성 인식 엔진 (Phase 1 마지막 항목)
-- Phase 5: 무료 계정 만료 알림(24시간·2시간 전) + Mac 자동 재설치(launchd)
 - Anthropic 키를 넣으면: 사전에 없는 표현의 AI 풀이 확인 (선택 사항)
 - 보류된 실기기 테스트: 30분 배터리 소모, 실제 대화 사용

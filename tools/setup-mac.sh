@@ -17,10 +17,14 @@
 #   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
 #   ./tools/setup-mac.sh --watch-only  # Apple Watch 앱만 다시 빌드·설치
 #
+# 자동 재설치(tools/auto-reinstall)는 LC_NONINTERACTIVE=1 로 실행한다: 아무것도 묻지 않고,
+# 끝난 뒤 iPhone에서 앱을 열지 않는다.
+#
 # 환경 변수로 자동 탐지 값을 덮어쓸 수 있습니다:
 #   TEAM_ID=ABCDE12345  BUNDLE_ID=com.me.listenclear  IPHONE_ID=<udid>  WATCH_ID=<udid>
 
 set -uo pipefail
+NONINTERACTIVE="${LC_NONINTERACTIVE:-0}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
@@ -125,6 +129,7 @@ TEAM_ID="${TEAM_ID:-$(existing_value DEVELOPMENT_TEAM)}"
 if [ -z "$TEAM_ID" ]; then
   warn "Xcode에 로그인된 Apple ID를 찾지 못했습니다."
   echo "    Xcode를 열고 Xcode > Settings > Accounts 에서 + 를 눌러 Apple ID로 로그인해 주세요."
+  [ "$NONINTERACTIVE" = 1 ] && fail "자동 재설치 중: Xcode에 로그인된 Apple ID가 없습니다. Xcode > Settings > Accounts 에서 로그인해 주세요."
   open -a Xcode 2>/dev/null || true
   read -r -p "    로그인을 마쳤으면 Enter 를 누르세요… " _
   TEAM_ID="$(detect_team_id)"
@@ -157,9 +162,14 @@ step "3/6 API 키 (Deepgram 음성 인식 · DeepL 번역 · Anthropic AI 풀이
 #   ask_key <키체인 이름> <표시 이름> <다시 입력 여부> <발급 주소> <없을 때 안내>
 ask_key() {
   local service="$1" label="$2" reset="$3" url="$4" fallback="$5" value
-  [ "$reset" = 1 ] && security delete-generic-password -s "$service" >/dev/null 2>&1
+  # 키 없이 진행하기로 한 적이 있으면(Enter) 다시 묻지 않는다. --reset-… 으로 다시 물을 수 있다.
+  local skip_marker="$BUILD_DIR/.no-key-$service"
+  if [ "$reset" = 1 ]; then
+    security delete-generic-password -s "$service" >/dev/null 2>&1
+    rm -f "$skip_marker"
+  fi
   value="$(security find-generic-password -s "$service" -w 2>/dev/null || true)"
-  if [ -z "$value" ]; then
+  if [ -z "$value" ] && [ "$NONINTERACTIVE" != 1 ] && [ ! -f "$skip_marker" ]; then
     echo "    $label API 키를 붙여 넣어 주세요 (입력 내용은 화면에 보이지 않습니다)." >&2
     echo "    키가 없으면 그냥 Enter → $fallback (발급: $url)" >&2
     read -r -s -p "    키: " value; echo >&2
@@ -167,6 +177,8 @@ ask_key() {
     if [ -n "$value" ]; then
       security add-generic-password -U -a "$(id -un)" -s "$service" -w "$value" \
         || warn "Mac 키체인 저장에 실패했습니다 (다음 실행 때 다시 묻습니다)." >&2
+    else
+      : > "$skip_marker"
     fi
   fi
   printf '%s' "$value"
@@ -267,6 +279,8 @@ ok "iPhone 앱 빌드 완료"
 run xcrun devicectl device install app --device "$IPHONE_ID" "$APP" \
   || fail "iPhone 설치에 실패했습니다. iPhone 잠금을 풀고 다시 실행해 주세요."
 ok "iPhone에 설치"
+# 자동 재설치가 만료일을 판단할 수 있도록 실제로 설치한 앱의 서명 정보를 남긴다
+cp "$APP/embedded.mobileprovision" "$BUILD_DIR/installed-iphone.mobileprovision" 2>/dev/null || true
 fi
 
 if [ "$WATCH_ONLY" = 1 ] && [ -z "$WATCH_ID" ]; then
@@ -280,6 +294,7 @@ if [ -n "$WATCH_ID" ]; then
     WATCH_APP="$BUILD_DIR/DerivedData/Build/Products/Debug-watchos/ListenClearWatch.app"
     if run xcrun devicectl device install app --device "$WATCH_ID" "$WATCH_APP"; then
       ok "Apple Watch에 설치"
+      cp "$WATCH_APP/embedded.mobileprovision" "$BUILD_DIR/installed-watch.mobileprovision" 2>/dev/null || true
     else
       warn "Watch 설치에 실패했습니다. 원인으로 보이는 줄:"
       show_errors_since "$WATCH_LOG_START"
@@ -292,7 +307,8 @@ if [ -n "$WATCH_ID" ]; then
   fi
 fi
 
-if [ "$WATCH_ONLY" = 1 ]; then
+if [ "$WATCH_ONLY" = 1 ] || [ "$NONINTERACTIVE" = 1 ]; then
+  ok "설치 완료"
   exit 0
 fi
 
@@ -312,6 +328,7 @@ cat <<EOF
   • 마이크·음성 인식 권한 요청이 나오면 '허용'
 
 무료 계정은 7일 후 앱이 만료됩니다. 그때 이 스크립트를 다시 실행하면 데이터를 유지한 채 재설치됩니다.
+자동으로 하려면 한 번만: ./tools/auto-reinstall/install-agent.sh  (Mac이 6시간마다 확인해 만료 2일 전부터 재설치)
 로그: $LOG
 ────────────────────────────────────────
 EOF

@@ -4,6 +4,14 @@ import ListenCore
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
+    @State private var reminderDates: [Date] = []
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.dateFormat = "M월 d일 (E) a h:mm"
+        return f
+    }()
 
     var body: some View {
         NavigationStack {
@@ -109,14 +117,28 @@ struct SettingsView: View {
 
                 Section {
                     ExpiryBanner()
-                    if ProvisioningProfileReader.current()?.isFreeAccount != true {
+                    if let info = ProvisioningProfileReader.current(), info.isFreeAccount {
+                        LabeledContent("만료 일시", value: Self.dateFormatter.string(from: info.expirationDate))
+                        if reminderDates.isEmpty {
+                            Text("예약된 만료 알림이 없습니다. 알림 권한을 확인해 주세요(설정 앱 > 알림 > ListenClear).")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(reminderDates, id: \.self) { date in
+                                LabeledContent("알림 예약", value: Self.dateFormatter.string(from: date))
+                            }
+                        }
+                    } else {
                         Text("무료 계정 설치가 아니거나(유료 계정) 서명 정보를 읽을 수 없어 만료 안내를 표시하지 않습니다.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    Button("알림 미리 보기 (5초 뒤)") { ExpiryNotifier.shared.preview() }
                 } header: {
                     Text("설치 만료")
+                } footer: {
+                    Text("무료 계정은 7일마다 다시 설치해야 합니다. 만료 24시간 전·2시간 전에 알림이 오며, iPhone이 잠겨 있으면 Watch로도 옵니다. Mac 자동 재설치를 켜 두면 Mac이 만료 2일 전부터 알아서 다시 설치합니다.")
                 }
+                .onAppear { ExpiryNotifier.shared.pendingDates { reminderDates = $0 } }
 
                 Section("정보") {
                     LabeledContent("단계", value: "Phase 1·4 진행 중")

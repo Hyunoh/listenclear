@@ -73,6 +73,16 @@ Mac이 토큰을 키체인에 기억하므로, 이후 `git pull` 때는 다시 �
 
 이 저장소 폴더에서 Mac용 Claude Code(터미널의 `claude`)를 실행하면, Claude가 Mac에서 직접 스크립트를 실행합니다. 빌드 오류가 나면 코드를 고치고 다시 설치하는 과정까지 반복할 수 있습니다. 작업 지침은 저장소의 `CLAUDE.md`에 들어 있습니다.
 
+### 무료 계정 7일 만료 대비: 자동 재설치 켜기 (한 번만)
+```
+./tools/auto-reinstall/install-agent.sh
+```
+- Mac이 6시간마다 남은 기간을 확인하고, 만료 2일 전부터 iPhone·Watch 앱을 다시 설치합니다(노트·기록 유지).
+- 그 시각에 Mac이 켜져 있고, iPhone·Watch가 같은 Wi-Fi에 있어야 합니다. 실패하면 6시간 뒤 다시 시도합니다.
+- 결과는 Mac 알림과 `build/auto-reinstall.log`. 지금 바로 재설치: `./tools/auto-reinstall/reinstall.sh --force`
+- 끄기: `./tools/auto-reinstall/uninstall-agent.sh` (유료 계정으로 설치되면 스스로 꺼집니다)
+- iPhone에도 만료 24시간·2시간 전 알림이 옵니다(설정 탭 > 설치 만료에서 확인·미리 보기).
+
 ## 2. 수동 설치 (자동 설치가 안 될 때)
 
 ```bash

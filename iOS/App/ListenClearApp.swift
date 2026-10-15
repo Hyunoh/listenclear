@@ -8,6 +8,7 @@ struct ListenClearApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .task { ExpiryNotifier.shared.start() }   // 무료 계정 만료 알림 예약 (PRD F9-2)
         }
     }
 }
