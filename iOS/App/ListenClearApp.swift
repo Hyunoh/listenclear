@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ListenClearApp: App {
-    @StateObject private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppLaunchDelegate.self) private var launchDelegate
+    @StateObject private var model = AppModel.shared
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +12,17 @@ struct ListenClearApp: App {
                 .environmentObject(model)
                 .task { ExpiryNotifier.shared.start() }   // 무료 계정 만료 알림 예약 (PRD F9-2)
         }
+    }
+}
+
+/// iPhone 앱이 꺼져 있을 때 Watch의 녹음 시작 메시지로 **화면 없이(백그라운드로) 실행**되는 경우가 있다.
+/// 이때는 화면(SwiftUI 뷰)이 만들어지지 않을 수 있으므로, 실행되자마자 AppModel을 만들어
+/// Watch 연결을 열고 메시지를 받을 준비를 한다.
+final class AppLaunchDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { _ = AppModel.shared }
+        return true
     }
 }
 

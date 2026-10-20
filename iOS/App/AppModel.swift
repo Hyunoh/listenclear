@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     let notes = NoteStore()
     private let router = EngineRouter()
     private let phoneMic = PhoneMicSource()
+    /// 잠금·백그라운드에서도 앱을 살려 두는 무음 재생 (Watch 대기 모드·Watch 녹음 중)
+    private let keepAlive = KeepAliveAudio()
     private var policy = SegmentPolicy()
     private var writer: AudioFileWriter?
     private var cancellables: Set<AnyCancellable> = []
@@ -65,6 +67,9 @@ final class AppModel: ObservableObject {
     /// 지금(또는 방금) 녹음한 세션 (노트에 ‘들었던 세션’으로 기록)
     var currentSessionID: String? { sessionID }
 
+    /// 앱 전체에서 하나만 쓴다 (백그라운드 실행 시에도 바로 만들어지도록 AppLaunchDelegate가 먼저 부른다)
+    static let shared = AppModel()
+
     init() {
         let translator = TranslationService()
         self.translator = translator
@@ -80,7 +85,10 @@ final class AppModel: ObservableObject {
         connectivity.activate()
 
         // Watch 대기 모드처럼 iPhone 오디오 세션이 이미 켜져 있으면 그대로 두고 재생한다
-        player.isAudioSessionShared = { [weak self] in self?.phoneMic.isRunning ?? false }
+        player.isAudioSessionShared = { [weak self] in
+            guard let self else { return false }
+            return self.phoneMic.isRunning || self.keepAlive.isRunning
+        }
 
         router.onEvent = { [weak self] event in self?.handleEngine(event) }
         router.onNotice = { [weak self] text in self?.notice = text; self?.sendState() }
@@ -135,15 +143,21 @@ final class AppModel: ObservableObject {
         sessionID = id
         writer = try? AudioFileWriter(url: SessionArchive.audioURL(for: id))
 
-        do {
-            phoneMic.mode = source == .phone ? .stream : .keepAlive
-            try phoneMic.start()
-        } catch {
-            notice = "iPhone 오디오를 시작하지 못했습니다. iPhone에서 앱을 열고 ‘Watch 대기 모드’를 켠 뒤 다시 시도해 주세요. (\(error.localizedDescription))"
-            if source == .phone {
+        if source == .phone {
+            // iPhone 마이크로 녹음 (마이크가 켜져 있는 동안은 그 자체로 앱이 유지된다)
+            keepAlive.stop()
+            do {
+                try phoneMic.start()
+            } catch {
+                notice = "iPhone 마이크를 시작하지 못했습니다: \(error.localizedDescription)"
+                updateKeepAlive()
                 sendState()
                 return
             }
+        } else {
+            // Watch 마이크로 녹음: iPhone은 무음 재생으로 백그라운드·잠금 상태에서도 계속 실행한다
+            phoneMic.stop()
+            startKeepAlive()
         }
 
         isRecording = true
@@ -157,11 +171,9 @@ final class AppModel: ObservableObject {
         guard isRecording else { return }
         isRecording = false
         isFinishing = true
-        if standby {
-            phoneMic.mode = .keepAlive
-        } else {
-            phoneMic.stop()
-        }
+        phoneMic.stop()
+        // 마지막 결과를 받는 동안에도 앱이 멈추지 않게 유지하고, 끝난 뒤 대기 모드가 아니면 끈다
+        startKeepAlive()
         sendState()
         Task {
             await router.stop()   // 마지막 결과를 받은 뒤 닫힌다
@@ -176,6 +188,7 @@ final class AppModel: ObservableObject {
             }
             isFinishing = false
             activeEngine = nil
+            updateKeepAlive()
             sendTranscript()
             sendState()
         }
@@ -193,7 +206,19 @@ final class AppModel: ObservableObject {
         currentSource = source
         lastSeq = nil   // Watch는 새 녹음마다 청크 번호를 0부터 보낸다
         silentSince = nil
-        phoneMic.mode = source == .phone ? .stream : .keepAlive
+        if source == .phone {
+            keepAlive.stop()
+            do {
+                try phoneMic.start()
+            } catch {
+                notice = "iPhone 마이크로 바꾸지 못했습니다: \(error.localizedDescription)"
+                currentSource = .watch
+                startKeepAlive()
+            }
+        } else {
+            phoneMic.stop()
+            startKeepAlive()
+        }
         sendState()
     }
 
@@ -202,16 +227,30 @@ final class AppModel: ObservableObject {
     func setStandby(_ on: Bool, remember: Bool = true) {
         if remember { settings.watchStandby = on }
         standby = on
-        if on {
-            do {
-                if !phoneMic.isRunning { phoneMic.mode = .keepAlive }
-                try phoneMic.start()
-            } catch {
-                notice = "대기 모드를 켜지 못했습니다: \(error.localizedDescription)"
-                standby = false
-            }
-        } else if !isRecording {
-            phoneMic.stop()
+        updateKeepAlive()
+        if on && !keepAlive.isRunning && !phoneMic.isRunning {
+            // 실패해도 앱은 계속 쓸 수 있다 (다음에 앱을 열거나 Watch에서 녹음을 시작하면 다시 시도)
+            notice = "대기 모드를 켜지 못했습니다. iPhone에서 앱을 연 상태로 다시 켜 주세요."
+        }
+    }
+
+    /// 무음 유지가 필요한 상황(대기 모드, Watch 녹음 중·마무리 중)이면 켜고, 아니면 끈다
+    private func updateKeepAlive() {
+        let needed = standby || ((isRecording || isFinishing) && currentSource == .watch)
+        if needed && !phoneMic.isRunning {
+            startKeepAlive()
+        } else if !needed {
+            keepAlive.stop()
+        }
+    }
+
+    private func startKeepAlive() {
+        guard !keepAlive.isRunning else { return }
+        do {
+            try keepAlive.start()
+        } catch {
+            // 앱이 화면에 떠 있으면 녹음은 그대로 진행된다. 잠금 상태 유지만 못 하므로 안내한다.
+            notice = "iPhone 잠금 상태 유지를 시작하지 못했습니다(\(error.localizedDescription)). iPhone에서 앱을 열어 두면 녹음은 계속됩니다."
         }
     }
 

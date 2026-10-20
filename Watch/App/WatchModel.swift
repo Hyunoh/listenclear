@@ -142,10 +142,8 @@ final class WatchModel: ObservableObject {
     func start() {
         guard !isRecording else { return }
         linkStatus = connectivity.statusText
-        guard connectivity.isReachable else {
-            notice = "iPhone ListenClear 앱과 통신할 수 없습니다. iPhone에서 ListenClear를 한 번 열어 둔 뒤 다시 눌러 주세요. (\(linkStatus))"
-            return
-        }
+        // ‘통신 가능’ 표시는 늦게 바뀔 때가 있어 여기서 막지 않는다. 시작 요청을 보내 보고(필요하면 다시 시도),
+        // 그동안의 소리는 최대 60초까지 보관했다가 iPhone이 응답하면 이어서 보낸다.
         do {
             try mic.start()
         } catch {
@@ -164,14 +162,30 @@ final class WatchModel: ObservableObject {
         defaults.set(now, forKey: Key.startedAt)
         screenKeeper.begin()
         log("녹음 시작")
-        connectivity.sendConfirmed(.sessionStart(SessionStartPayload(inputSource: .watch))) { [weak self] error in
-            guard let self, let error else { return }
-            // iPhone이 시작 명령을 받지 못했으면 녹음을 멈추고 원인을 보여 준다
-            self.endLocalRecording(reason: "iPhone이 시작 명령을 받지 못함")
-            self.notice = error
-        }
+        requestPhoneStart(attempt: 1)
         startPing()
         if showTranslation { sendTranslateMode() }
+    }
+
+    /// iPhone에 녹음 시작을 알린다. iPhone 앱이 꺼져 있으면 이 메시지로 백그라운드에서 깨어나므로
+    /// 첫 응답이 늦을 수 있어 2초 간격으로 세 번까지 시도한다.
+    private func requestPhoneStart(attempt: Int) {
+        connectivity.sendConfirmed(.sessionStart(SessionStartPayload(inputSource: .watch))) { [weak self] error in
+            guard let self, let error, self.isRecording else { return }
+            if attempt < 3 {
+                self.log("iPhone 응답 없음 → 다시 시도(\(attempt + 1)/3)")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, self.isRecording else { return }
+                    self.requestPhoneStart(attempt: attempt + 1)
+                }
+                return
+            }
+            // 세 번 모두 실패하면 녹음을 멈추고 원인을 알려 준다
+            self.endLocalRecording(reason: "iPhone이 시작 명령을 받지 못함")
+            self.notice = self.connectivity.isReachable
+                ? "iPhone 앱이 응답하지 않습니다. iPhone에서 ListenClear를 한 번 연 뒤 다시 눌러 주세요. (\(error))"
+                : "iPhone과 연결되어 있지 않습니다. iPhone이 가까이 있고 블루투스·Wi-Fi가 켜져 있는지 확인해 주세요."
+        }
     }
 
     func stop() {
