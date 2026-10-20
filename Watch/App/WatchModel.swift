@@ -41,6 +41,8 @@ final class WatchModel: ObservableObject {
     private var lastPhase: ScenePhase = .background
     /// 이번 실행에서 ‘앱을 열었을 때’ 처리를 한 번이라도 했는지
     private var openHandled = false
+    /// 지금 녹음의 시작 요청 번호. iPhone이 이 번호를 처리한 뒤 보낸 ‘녹음 중 아님’에만 Watch 녹음을 끈다 (RecordingSync)
+    private var currentStartID: String?
     private var nextLookupID = 0
     private var lookupTimeout: Timer?
 
@@ -163,7 +165,9 @@ final class WatchModel: ObservableObject {
         screenKeeper.begin()
         startPing()
         // iPhone이 이미 녹음 중이면 무시하고, 멈춰 있으면 새로 시작한다
-        connectivity.send(.sessionStart(SessionStartPayload(inputSource: .watch)))
+        let startID = UUID().uuidString
+        currentStartID = startID
+        connectivity.send(.sessionStart(SessionStartPayload(inputSource: .watch, requestID: startID)))
         log("녹음 자동 재개 (\(reason))")
     }
 
@@ -234,6 +238,7 @@ final class WatchModel: ObservableObject {
         defaults.set(now, forKey: Key.startedAt)
         screenKeeper.begin()
         log("녹음 시작")
+        currentStartID = UUID().uuidString
         requestPhoneStart(attempt: 1)
         startPing()
     }
@@ -241,7 +246,8 @@ final class WatchModel: ObservableObject {
     /// iPhone에 녹음 시작을 알린다. iPhone 앱이 꺼져 있으면 이 메시지로 백그라운드에서 깨어나므로
     /// 첫 응답이 늦을 수 있어 2초 간격으로 세 번까지 시도한다.
     private func requestPhoneStart(attempt: Int) {
-        connectivity.sendConfirmed(.sessionStart(SessionStartPayload(inputSource: .watch))) { [weak self] error in
+        let payload = SessionStartPayload(inputSource: .watch, requestID: currentStartID)
+        connectivity.sendConfirmed(.sessionStart(payload)) { [weak self] error in
             guard let self, let error, self.isRecording else { return }
             if attempt < 3 {
                 self.log("iPhone 응답 없음 → 다시 시도(\(attempt + 1)/3)")
@@ -372,9 +378,18 @@ final class WatchModel: ObservableObject {
             }
             if let auto = state.autoRecordOnOpen { defaults.set(auto, forKey: Key.autoRecordOnOpen) }
             if let text = state.notice, text != notice { notice = text }
-            // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다
+            // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다.
+            // 단, 지난번 저장 상태나 iPhone이 이번 시작 요청을 처리하기 전의 상태는 무시한다 (빠른 실행 직후 꺼짐 방지)
             if !state.isRecording, isRecording, mic.isRunning {
-                endLocalRecording(reason: "iPhone에서 세션 종료")
+                if RecordingSync.shouldStopWatch(stateIsRecording: state.isRecording,
+                                                 stateStartID: state.startRequestID,
+                                                 currentStartID: currentStartID) {
+                    endLocalRecording(reason: "iPhone에서 세션 종료")
+                } else {
+                    // iPhone이 이번 녹음을 아직 모르는 상태 → 시작 요청을 다시 보낸다 (이미 시작했으면 iPhone이 무시)
+                    log("이전 상태(녹음 중 아님) 무시, 시작 요청 다시 보냄")
+                    connectivity.send(.sessionStart(SessionStartPayload(inputSource: .watch, requestID: currentStartID)))
+                }
             }
         default:
             break

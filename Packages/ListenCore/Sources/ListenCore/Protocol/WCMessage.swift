@@ -136,7 +136,12 @@ public enum EngineKind: String, Codable, CaseIterable, Sendable {
 
 public struct SessionStartPayload: Codable, Equatable, Sendable {
     public var inputSource: InputSource
-    public init(inputSource: InputSource) { self.inputSource = inputSource }
+    /// Watch가 녹음을 시작할 때마다 새로 만드는 요청 번호 (iPhone이 상태 메시지에 되돌려 준다 → RecordingSync)
+    public var requestID: String?
+    public init(inputSource: InputSource, requestID: String? = nil) {
+        self.inputSource = inputSource
+        self.requestID = requestID
+    }
 }
 
 public struct SessionStatePayload: Codable, Equatable, Sendable {
@@ -150,8 +155,10 @@ public struct SessionStatePayload: Codable, Equatable, Sendable {
     public var translateMode: Bool?
     /// Watch 앱을 열면 바로 녹음 (iPhone 설정). 이전 버전 iPhone이 보내면 nil.
     public var autoRecordOnOpen: Bool?
+    /// iPhone이 마지막으로 처리한 Watch 녹음 시작 요청 번호 (`SessionStartPayload.requestID`)
+    public var startRequestID: String?
     public init(isRecording: Bool, engine: EngineKind, inputSource: InputSource, preset: String, notice: String? = nil,
-                translateMode: Bool? = nil, autoRecordOnOpen: Bool? = nil) {
+                translateMode: Bool? = nil, autoRecordOnOpen: Bool? = nil, startRequestID: String? = nil) {
         self.isRecording = isRecording
         self.engine = engine
         self.inputSource = inputSource
@@ -159,6 +166,7 @@ public struct SessionStatePayload: Codable, Equatable, Sendable {
         self.notice = notice
         self.translateMode = translateMode
         self.autoRecordOnOpen = autoRecordOnOpen
+        self.startRequestID = startRequestID
     }
 }
 

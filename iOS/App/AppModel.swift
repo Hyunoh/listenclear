@@ -53,6 +53,8 @@ final class AppModel: ObservableObject {
     private var silentSince: Double?
     private var chunkLog: [(timelineEnd: Double, captureTime: Double, receivedAt: Double)] = []
     private var lastEcho: Double?
+    /// 마지막으로 처리한 Watch 녹음 시작 요청 번호 (상태 메시지에 되돌려 준다)
+    private var lastStartRequestID: String?
     /// 엔진이 처리를 마친 오디오의 끝 시각(세션 타임라인). 이 시각까지 새 단어가 없으면 말이 없던 구간이다.
     private var engineHeardUntil: Double = 0
     private var lastWatchSend: Double = 0
@@ -499,7 +501,8 @@ final class AppModel: ObservableObject {
             preset: settings.segmentPreset.rawValue,
             notice: notice,
             translateMode: autoTranslate,
-            autoRecordOnOpen: settings.watchAutoRecord
+            autoRecordOnOpen: settings.watchAutoRecord,
+            startRequestID: lastStartRequestID
         ))
         connectivity.send(state)
         connectivity.updateContext(state)
@@ -508,6 +511,8 @@ final class AppModel: ObservableObject {
     private func handle(_ message: WCMessage) {
         switch message {
         case .sessionStart(let payload):
+            // 이 요청을 처리한 뒤의 상태임을 Watch가 알 수 있게 번호를 기억해 상태 메시지에 싣는다 (RecordingSync)
+            if let id = payload.requestID { lastStartRequestID = id }
             if isRecording {
                 switchSource(to: payload.inputSource)
             } else {

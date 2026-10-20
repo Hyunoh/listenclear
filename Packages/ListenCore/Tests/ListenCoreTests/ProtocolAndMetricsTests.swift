@@ -25,7 +25,10 @@ final class WCMessageTests: XCTestCase {
     func testRoundTripAllMessages() {
         let messages: [WCMessage] = [
             .sessionStart(SessionStartPayload(inputSource: .watch)),
+            .sessionStart(SessionStartPayload(inputSource: .watch, requestID: "A1")),
             .sessionStop,
+            .sessionState(SessionStatePayload(isRecording: false, engine: .deepgram, inputSource: .watch, preset: "balanced",
+                                              startRequestID: "A1")),
             .sessionState(SessionStatePayload(isRecording: true, engine: .deepgram, inputSource: .watch, preset: "balanced", notice: "안내")),
             .sessionState(SessionStatePayload(isRecording: false, engine: .apple, inputSource: .phone, preset: "fast", translateMode: true)),
             .sessionState(SessionStatePayload(isRecording: false, engine: .deepgram, inputSource: .watch, preset: "balanced",

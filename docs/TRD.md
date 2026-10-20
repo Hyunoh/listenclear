@@ -452,6 +452,7 @@ final class SegmentPolicy {
   - 컴플리케이션: watchOS에서 `widgetURL`이 앱에 전달되지 않는 사례가 있어 쓰지 않는다. 누르면 시스템이 위젯 kind(`ListenClearRecord`) 이름의 NSUserActivity로 앱을 열므로 `onContinueUserActivity`, 앱 대리자 `handle(_:)`·`handleUserActivity(_:)`에서 모두 받는다(URL도 계속 받음).
   - 제어 센터: `perform`이 위젯 확장에서 실행되면 Darwin 알림(`CFNotificationCenterGetDarwinNotifyCenter`, 권한 불필요)으로 앱에 알린다.
   - 모든 신호는 `QuickStart.notification`으로 모이고, `WatchModel`은 신호 시각을 기억했다가 `WKApplication.applicationState == .active`일 때(20초 이내) `start()`를 부른다. 처음 실행할 때 화면 상태 변화 알림이 첫 활성화를 놓치는 경우에 대비해 첫 화면 `onAppear`에서도 확인한다. 어느 경로로 왔는지는 Watch 진단 기록(`빠른 실행 신호: …`)에 남긴다.
+- 빠른 실행 직후 녹음이 1초 만에 꺼지던 문제(2026-10-20): 앱이 켜지자마자 녹음을 시작하면 ① Watch 통신 세션 활성화 때 받는 지난번 저장 상태(`receivedApplicationContext`, 녹음 중 아님) ② 연결 직후 iPhone이 시작 요청을 처리하기 전에 보낸 상태가 도착해 Watch 녹음이 꺼졌다. Watch가 녹음을 시작할 때마다 요청 번호(`SessionStartPayload.requestID`)를 만들고, iPhone은 처리한 마지막 번호를 `SessionStatePayload.startRequestID`로 돌려준다. Watch는 번호가 같은 ‘녹음 중 아님’에만 녹음을 끄고(`RecordingSync.shouldStopWatch`), 다른 번호면 무시하고 시작 요청을 다시 보낸다.
 - ‘Watch 앱을 열면 바로 녹음’(iPhone 설정, `AppSettings.watchAutoRecord`, 기본 꺼짐): `SessionStatePayload.autoRecordOnOpen`과 applicationContext로 Watch에 전달·저장한다. Watch는 화면 상태가 백그라운드 → 활성이거나 이번 실행의 첫 활성화일 때만 녹음을 시작하고, 손목 들기(비활성 → 활성)는 제외한다.
 - 두 번 탭(watchOS 11 이상): 녹음 버튼에 `handGestureShortcut(.primaryAction)`. 아내 Watch(watchOS 10.6.2)는 컴플리케이션만 해당되며, 한 빌드가 OS 버전에 따라 자동으로 나뉜다.
 
