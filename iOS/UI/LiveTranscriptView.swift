@@ -1,21 +1,25 @@
 import SwiftUI
-import UIKit
 import ListenCore
 
 /// 실시간 화면: 받아쓴 영어(written English)와 한국어 번역을 최대한 넓게 보여 준다.
-/// - 위 한 줄: 범위 선택 · 번역 (작은 버튼) | 인식 엔진 · 녹음 버튼, 그 아래 상태 한 줄
-/// - 가운데: 받아쓴 글 (확정 이유 배지는 표시하지 않음, 기록 탭 상세에서만 표시)
+/// - 위 한 줄: 번역 켜짐/꺼짐 (작은 버튼) | 인식 엔진 · 녹음 버튼, 그 아래 상태 한 줄
+/// - 가운데: 받아쓴 글. 단어를 **길게 누르면** 바로 사전(누른 채 끌면 여러 단어), 짧게 누르면 녹음 후 다시 듣기.
+///   위로 스크롤해 지난 대화를 보거나 사전을 보는 동안에는 자동으로 내려가지 않고 ‘최신 대화로 ↓’를 보여 준다.
 /// - 맨 아래: 녹음을 마친 뒤에만 다시 듣기 조작 한 줄
 /// 설치 만료·진단·CSV 내보내기는 설정 탭에 있다.
 struct LiveTranscriptView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var player: SegmentPlayer
-    /// 범위 선택(사전 조회) 모드: 켜져 있으면 단어를 눌러 사전을 찾는다 (문장 탭 재생은 잠시 멈춤)
-    @State private var selectMode = false
     @State private var lookup: LookupRequest?
     /// 길게 눌러 여러 단어를 고르는 중에는 스크롤을 잠시 멈춘다
     @State private var selectingWords = false
+    /// 최신 대화를 따라 자동으로 내려갈지 (사용자가 위로 스크롤하면 꺼진다)
+    @State private var followLatest = true
+    /// 사용자가 손으로 스크롤하는 중인지 (글이 늘어나서 생기는 위치 변화와 구분)
+    @State private var userScrolling = false
+    /// 지난 대화를 보는 동안 새로 확정된 문장 수
+    @State private var newWhileAway = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,23 +53,7 @@ struct LiveTranscriptView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Button {
-                    selectMode.toggle()
-                    if selectMode { player.pause() }
-                } label: {
-                    Text(selectMode ? "선택 끝" : "범위 선택")
-                        .foregroundStyle(selectMode ? Color.white : Color.lcAccent)
-                }
-                .tint(selectMode ? Color.lcAccent : nil)
-                .background(Capsule().fill(selectMode ? Color.lcAccent : Color.clear))
-                .accessibilityLabel(selectMode ? "범위 선택 끝내기" : "범위 선택: 단어를 눌러 사전 찾기")
-                Button(action: translateButtonTapped) {
-                    HStack(spacing: 4) {
-                        if model.isTranslating { ProgressView().controlSize(.mini) }
-                        Text(translateButtonTitle)
-                    }
-                }
-                .disabled(model.units.isEmpty || model.isTranslating)
+                TranslateToggleButton(isOn: model.autoTranslate) { model.setAutoTranslate(!model.autoTranslate) }
 
                 Spacer(minLength: 4)
 
@@ -109,29 +97,10 @@ struct LiveTranscriptView: View {
         .padding(.bottom, 4)
     }
 
-    // MARK: - 번역 (PRD F6)
-
-    /// 번역 안 된 문장이 있으면 ‘전체 번역’, 모두 번역됐으면 보이기/숨기기 전환
-    private var translateButtonTitle: String {
-        if model.isTranslating { return "번역 중…" }
-        if model.hasUntranslatedUnits { return "전체 번역" }
-        return settings.showTranslation ? "번역 숨기기" : "번역 보기"
-    }
-
-    private func translateButtonTapped() {
-        if model.hasUntranslatedUnits {
-            settings.showTranslation = true
-            model.translate()
-        } else {
-            settings.showTranslation.toggle()
-        }
-    }
-
     private var statusLine: String {
-        if selectMode { return "단어를 누르면 사전 · 길게 누른 채 끌면 여러 단어 선택" }
         let source = model.currentSource.label
         if model.isRecording {
-            let translate = model.autoTranslate ? " · 연속 번역" : ""
+            let translate = model.autoTranslate ? " · 번역 켜짐" : ""
             return "● 녹음 중 \(Self.format(model.timeline)) · \(source) 마이크\(translate)"
         }
         if model.isFinishing { return "마무리 중…" }
@@ -144,38 +113,22 @@ struct LiveTranscriptView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if model.units.isEmpty && model.openText.isEmpty {
-                        Text("녹음을 시작하면 들린 영어가 여기에 실시간으로 표시됩니다.\n녹음을 마친 뒤 문장을 누르면 그 구간을 다시 듣고, 길게 누르면 그 문장만 번역합니다.")
+                        Text("녹음을 시작하면 들린 영어가 여기에 실시간으로 표시됩니다.\n단어를 길게 누르면 바로 사전을 찾고, 녹음을 마친 뒤 문장을 누르면 그 구간을 다시 듣습니다.")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 60)
                     }
                     ForEach(Array(model.units.enumerated()), id: \.element.id) { position, unit in
-                        let translation = settings.showTranslation ? model.translations[unit.index] : nil
-                        if selectMode {
-                            UnitRow(unit: unit, showReason: false, translation: translation,
-                                    highlighted: highlight(for: unit),
-                                    onSelectWords: { range in select(range, in: unit) },
-                                    onSelectingChange: { selectingWords = $0 })
-                        } else {
-                            UnitRow(unit: unit, showReason: false, playState: playState(position), translation: translation)
-                                .contentShape(Rectangle())
-                                .onTapGesture { tap(position) }
-                                .contextMenu {
-                                    Button {
-                                        settings.showTranslation = true
-                                        model.translate(ids: [unit.index])
-                                    } label: {
-                                        Label("이 문장 번역", systemImage: "character.book.closed.ko")
-                                    }
-                                    .disabled(model.translations[unit.index] != nil)
-                                    Button {
-                                        UIPasteboard.general.string = unit.text
-                                    } label: {
-                                        Label("원문 복사", systemImage: "doc.on.doc")
-                                    }
-                                }
-                        }
+                        UnitRow(unit: unit,
+                                playState: playState(position),
+                                translation: model.autoTranslate ? (model.translations[unit.index] ?? "번역 중…") : nil,
+                                translationPending: model.translations[unit.index] == nil,
+                                highlighted: highlight(for: unit),
+                                onSelectWords: { range in select(range, in: unit) },
+                                onSelectingChange: { selectingWords = $0 })
+                            .contentShape(Rectangle())
+                            .onTapGesture { tap(position) }
                     }
                     if !model.openText.isEmpty {
                         Text(model.openText)
@@ -188,10 +141,49 @@ struct LiveTranscriptView: View {
                 .padding(.vertical, 6)
             }
             .scrollDisabled(selectingWords)
-            // 범위 선택 중에는 새 문장이 와도 자동으로 내리지 않는다 (고르던 위치가 움직이지 않게)
-            .onChange(of: model.openText) { _, _ in if !selectMode { proxy.scrollTo("bottom", anchor: .bottom) } }
-            .onChange(of: model.units.count) { _, _ in if !selectMode { proxy.scrollTo("bottom", anchor: .bottom) } }
+            // 사용자가 손으로 스크롤해 맨 아래에서 벗어나면 자동 내려가기를 멈춘다
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .interacting || phase == .decelerating || phase == .tracking
+            }
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.containerSize.height >= geo.contentSize.height - 40
+            } action: { _, atBottom in
+                guard userScrolling else { return }
+                followLatest = atBottom
+                if atBottom { newWhileAway = 0 }
+            }
+            .onChange(of: model.openText) { _, _ in autoScroll(proxy) }
+            .onChange(of: model.units.count) { old, new in
+                if !followLatest || lookup != nil { newWhileAway += max(0, new - old) }
+                autoScroll(proxy)
+            }
+            .onChange(of: lookup == nil) { _, closed in if closed { autoScroll(proxy) } }
+            .overlay(alignment: .bottom) {
+                if !followLatest && !model.units.isEmpty {
+                    Button {
+                        followLatest = true
+                        newWhileAway = 0
+                        withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                    } label: {
+                        Text(newWhileAway > 0 ? "최신 대화로 ↓ (새 문장 \(newWhileAway))" : "최신 대화로 ↓")
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Color.lcAccent))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 10)
+                }
+            }
         }
+    }
+
+    /// 최신 대화를 따라가는 중이고 사전·단어 고르기 중이 아닐 때만 맨 아래로 내린다
+    private func autoScroll(_ proxy: ScrollViewProxy) {
+        guard followLatest, lookup == nil, !selectingWords else { return }
+        proxy.scrollTo("bottom", anchor: .bottom)
     }
 
     // MARK: - 구간 재생 (녹음을 마친 뒤)
@@ -253,13 +245,14 @@ private struct UnitRow: View {
     enum PlayState { case none, playing, paused }
 
     let unit: CommittedUnit
-    let showReason: Bool
     var playState: PlayState = .none
-    /// 표시할 한국어 번역 (없으면 표시하지 않음)
+    /// 표시할 한국어 번역 (번역 꺼짐이면 nil)
     var translation: String? = nil
-    /// 범위 선택 모드: 조회 중인 단어 범위
+    /// 번역이 아직 오지 않아 "번역 중…"을 보여 주는 중
+    var translationPending = false
+    /// 사전을 보고 있는 단어 범위 (강조)
     var highlighted: ClosedRange<Int>? = nil
-    /// 범위 선택 모드일 때만 값이 있다: 단어를 고르면 호출
+    /// 단어를 길게 눌러 고르면 호출 (사전 찾기)
     var onSelectWords: ((ClosedRange<Int>) -> Void)? = nil
     var onSelectingChange: ((Bool) -> Void)? = nil
 
@@ -269,7 +262,6 @@ private struct UnitRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // 범위 선택을 켜고 꺼도 줄바꿈이 같도록 항상 같은 단어 배치로 그린다
             SelectableWords(words: Self.words(of: unit),
                             color: playState == .none ? .primary : .lcAccent,
                             highlighted: highlighted,
@@ -278,20 +270,9 @@ private struct UnitRow: View {
                             onSelectingChange: onSelectingChange)
             if let translation {
                 Text(translation)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(translationPending ? .footnote : .callout)
+                    .foregroundStyle(translationPending ? Color(.tertiaryLabel) : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            if showReason {
-                Text("확정 이유: \(unit.reason.label) · \(unit.words.count)단어 · \(String(format: "%.1f", unit.duration))초")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(unit.reason.isForcedSplit ? Color.orange.opacity(0.18) : Color(.tertiarySystemFill))
-                    )
-                    .foregroundStyle(unit.reason.isForcedSplit ? Color.brown : Color.secondary)
             }
         }
     }

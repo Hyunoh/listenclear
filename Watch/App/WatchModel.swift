@@ -52,8 +52,6 @@ final class WatchModel: ObservableObject {
             if self.phoneReachable != reachable { self.log(reachable ? "iPhone 연결됨" : "iPhone 연결 끊김") }
             if reachable {
                 self.connectivity.flushAudio()
-                // iPhone 앱이 다시 실행됐을 수 있으므로 연속 번역 상태를 다시 알려 준다
-                if self.showTranslation { self.sendTranslateMode() }
             }
             self.phoneReachable = reachable
             self.linkStatus = self.connectivity.statusText
@@ -164,7 +162,6 @@ final class WatchModel: ObservableObject {
         log("녹음 시작")
         requestPhoneStart(attempt: 1)
         startPing()
-        if showTranslation { sendTranslateMode() }
     }
 
     /// iPhone에 녹음 시작을 알린다. iPhone 앱이 꺼져 있으면 이 메시지로 백그라운드에서 깨어나므로
@@ -211,7 +208,7 @@ final class WatchModel: ObservableObject {
         connectivity.send(.engineSet(EngineSetPayload(engine: next)))
     }
 
-    /// 번역 버튼 (PRD F6-1, F6-4): 연속 번역을 켜고 끈다.
+    /// 번역 버튼 (PRD F6-1, F6-4): 번역을 켜고 끈다 (iPhone과 연동).
     /// 켜면 지금 보이는 문장과 앞으로 확정되는 모든 문장이 영어 원문 바로 아래에 한국어로 표시된다.
     func translateTapped() {
         showTranslation.toggle()
@@ -293,6 +290,12 @@ final class WatchModel: ObservableObject {
             if let error = result.error { lookup?.error = error }
         case .sessionState(let state):
             engine = state.engine
+            // iPhone에서 번역을 켜거나 끄면 Watch도 같은 상태로 맞춘다 (연동)
+            if let mode = state.translateMode, mode != showTranslation {
+                showTranslation = mode
+                defaults.set(mode, forKey: Key.translateMode)
+                log(mode ? "번역 켬 (iPhone)" : "번역 끔 (iPhone)")
+            }
             if let text = state.notice, text != notice { notice = text }
             // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다
             if !state.isRecording, isRecording, mic.isRunning {

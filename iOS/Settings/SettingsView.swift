@@ -58,11 +58,10 @@ struct SettingsView: View {
                     } else {
                         Text(settings.segmentConfig.summary).foregroundStyle(.secondary)
                     }
-                    Toggle("확정 이유 표시 (기록 상세)", isOn: $settings.showCommitReason)
                 } header: {
                     Text("발화 구분")
                 } footer: {
-                    Text("녹음 중에 바꾸면 다음 발화 단위부터 적용됩니다. ‘확정 이유 표시’를 켜면 기록 탭의 세션 상세 화면에서 문장마다 끊긴 이유가 표시됩니다(실시간 화면에는 표시하지 않음).")
+                    Text("녹음 중에 바꾸면 다음 발화 단위부터 적용됩니다. 끊긴 이유는 기록 상세 화면의 공유 → ‘로그 CSV 내보내기’에서 확인할 수 있습니다.")
                 }
 
                 Section {
@@ -73,12 +72,13 @@ struct SettingsView: View {
                                 .selectionDisabled(!engine.isAvailable)
                         }
                     }
-                    Toggle("번역을 원문 아래에 표시", isOn: $settings.showTranslation)
+                    Toggle("번역 켜기 (iPhone·Watch 연동)", isOn: Binding(get: { model.autoTranslate },
+                                                                  set: { model.setAutoTranslate($0) }))
                     APIKeyEditor(key: .deepl, placeholder: "DeepL API 키 입력 (끝이 :fx이면 무료 키)")
                 } header: {
                     Text("번역")
                 } footer: {
-                    Text("번역은 ‘전체 번역’ 또는 Watch의 ‘번역’ 버튼을 눌렀을 때만 실행됩니다. 문장마다 1:1로 옮기며, 결과 개수가 원문과 다르면 표시하지 않습니다. 문장을 길게 누르면 그 문장만 번역할 수 있습니다.")
+                    Text("번역을 켜 두면 끌 때까지 모든 문장을 원문 아래에 한국어로 보여 줍니다. iPhone·Watch 어느 쪽에서 켜고 꺼도 함께 바뀝니다. 문장마다 1:1로 옮기며, 결과 개수가 원문과 다르면 표시하지 않습니다.")
                 }
 
                 Section {

@@ -146,12 +146,16 @@ public struct SessionStatePayload: Codable, Equatable, Sendable {
     public var preset: String
     /// iPhone 쪽에서 세션을 시작하지 못한 경우 등, Watch에 보여줄 안내 문구
     public var notice: String?
-    public init(isRecording: Bool, engine: EngineKind, inputSource: InputSource, preset: String, notice: String? = nil) {
+    /// 번역 켜짐/꺼짐 (iPhone·Watch 연동). 이전 버전 iPhone이 보내면 nil.
+    public var translateMode: Bool?
+    public init(isRecording: Bool, engine: EngineKind, inputSource: InputSource, preset: String, notice: String? = nil,
+                translateMode: Bool? = nil) {
         self.isRecording = isRecording
         self.engine = engine
         self.inputSource = inputSource
         self.preset = preset
         self.notice = notice
+        self.translateMode = translateMode
     }
 }
 

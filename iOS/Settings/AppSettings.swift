@@ -12,16 +12,14 @@ final class AppSettings: ObservableObject {
     @Published var customPauseSec: Double { didSet { defaults.set(customPauseSec, forKey: "customPauseSec") } }
     @Published var customMaxSec: Double { didSet { defaults.set(customMaxSec, forKey: "customMaxSec") } }
     @Published var customMaxWords: Int { didSet { defaults.set(customMaxWords, forKey: "customMaxWords") } }
-    /// PRD F8-7: 확정 이유 배지 표시
-    @Published var showCommitReason: Bool { didSet { defaults.set(showCommitReason, forKey: "showCommitReason") } }
     /// 무음 판정 임계값 (dBFS)
     @Published var silenceThresholdDB: Double { didSet { defaults.set(silenceThresholdDB, forKey: "silenceThresholdDB") } }
     /// 번역 엔진 (현재 DeepL만 사용 가능)
     @Published var translationEngine: TranslationEngine { didSet { defaults.set(translationEngine.rawValue, forKey: "translationEngine") } }
     /// AI 풀이(사전에 없는 표현)에 쓰는 Claude 모델
     @Published var claudeModel: ClaudeAPI.Model { didSet { defaults.set(claudeModel.rawValue, forKey: "claudeModel") } }
-    /// 번역을 원문 아래에 표시
-    @Published var showTranslation: Bool { didSet { defaults.set(showTranslation, forKey: "showTranslation") } }
+    /// 번역 켜짐 (켜져 있으면 끌 때까지 모든 문장을 번역해 원문 아래에 표시, iPhone·Watch 연동)
+    @Published var translateOn: Bool { didSet { defaults.set(translateOn, forKey: "translateOn") } }
     /// 클라우드 엔진 실패 시 온디바이스로 자동 전환
     @Published var autoFallback: Bool { didSet { defaults.set(autoFallback, forKey: "autoFallback") } }
 
@@ -33,11 +31,10 @@ final class AppSettings: ObservableObject {
             "customPauseSec": 2.0,
             "customMaxSec": 9.0,
             "customMaxWords": 26,
-            "showCommitReason": true,
             "silenceThresholdDB": -45.0,
             "autoFallback": true,
             "translationEngine": TranslationEngine.deepl.rawValue,
-            "showTranslation": true,
+            "translateOn": false,
             "claudeModel": ClaudeAPI.Model.opus.rawValue
         ])
         watchStandby = defaults.bool(forKey: "watchStandby")
@@ -46,11 +43,10 @@ final class AppSettings: ObservableObject {
         customPauseSec = defaults.double(forKey: "customPauseSec")
         customMaxSec = defaults.double(forKey: "customMaxSec")
         customMaxWords = defaults.integer(forKey: "customMaxWords")
-        showCommitReason = defaults.bool(forKey: "showCommitReason")
         silenceThresholdDB = defaults.double(forKey: "silenceThresholdDB")
         autoFallback = defaults.bool(forKey: "autoFallback")
         translationEngine = TranslationEngine(rawValue: defaults.string(forKey: "translationEngine") ?? "") ?? .deepl
-        showTranslation = defaults.bool(forKey: "showTranslation")
+        translateOn = defaults.bool(forKey: "translateOn")
         claudeModel = ClaudeAPI.Model(rawValue: defaults.string(forKey: "claudeModel") ?? "") ?? .opus
     }
 

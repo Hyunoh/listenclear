@@ -27,6 +27,7 @@ final class WCMessageTests: XCTestCase {
             .sessionStart(SessionStartPayload(inputSource: .watch)),
             .sessionStop,
             .sessionState(SessionStatePayload(isRecording: true, engine: .deepgram, inputSource: .watch, preset: "balanced", notice: "안내")),
+            .sessionState(SessionStatePayload(isRecording: false, engine: .apple, inputSource: .phone, preset: "fast", translateMode: true)),
             .transcript(TranscriptPayload(units: [.init(id: 3, text: "Hi there!", reason: "punctuation", continues: false)],
                                           interim: "what can", echoCaptureTime: 12.5)),
             .engineSet(EngineSetPayload(engine: .apple)),

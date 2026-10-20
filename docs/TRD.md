@@ -252,7 +252,7 @@ final class SegmentPolicy {
 
 **설정과 계측**
 - `AppSettings.segmentPreset`(`fast`/`balanced`/`complete`/`custom`)과 사용자 지정 값을 두고, 세션 도중 바뀌면 `update(config:)`를 호출한다.
-- `AppSettings.showCommitReason: Bool`(기본 `true`, `@AppStorage`): 설정 화면의 스위치로 전환한다. `LiveTranscriptView`와 `SessionDetailView`가 이 값을 관찰해, 켜져 있으면 확정 단위 아래에 `Segment.commitReason` 배지를 표시한다(즉시 반영, 저장 데이터에는 영향 없음).
+- 확정 이유 배지(`showCommitReason`)는 2026-10-20 화면 개편으로 없앴다. 이유는 세션 CSV(`reason` 열)로만 확인한다.
 - 확정 단위마다 `SegmentMetric`(길이, 단어 수, 이유, `speechEndToCommitMs`, 프리셋)을 `Segment`에 저장한다.
 - 개발자 메뉴에 평균 길이, 확정 지연 p50/p95, 이유별 비율을 표시하고, 세션별 CSV 내보내기를 제공한다(`ShareLink`).
 
@@ -437,6 +437,12 @@ final class SegmentPolicy {
 ## 11.3 잠금·백그라운드 유지 수정 (2026-10-20)
 - 실측 문제: iPhone 앱이 꺼져 있거나 잠긴 상태에서 Watch 녹음 시작 → 앱이 백그라운드로 깨어나 마이크로 유지하려다 `avfaudio 2003329396`(백그라운드에서 마이크 녹음 시작 불가) → 곧 일시정지되어 Watch 연결 끊김. 설정에서 대기 모드를 켜면 실패 후 남은 마이크 탭을 다시 설치하다 앱 종료.
 - 수정: 유지 방식을 `KeepAliveAudio`(혼합 가능 `.playback` 세션 + 무음 `AVAudioSourceNode`)로 교체(백그라운드에서도 시작 가능, 다른 앱 소리 유지, 중단·미디어 재설정 후 자동 복구). iPhone 마이크(`PhoneMicSource`)는 iPhone 녹음 버튼일 때만, 실패 시 탭·엔진 정리. `AppLaunchDelegate`가 실행 즉시 `AppModel.shared`를 만들어 백그라운드 실행에서도 WCSession을 연다. Watch는 시작 요청을 2초 간격 3회까지 시도하고 원인별로 안내한다.
+
+## 11.4 실사용 개선 화면 (2026-10-20, 시뮬레이터 승인 후 구현)
+- 번역 연동: `AppModel.autoTranslate`를 `AppSettings.translateOn`에 저장(재실행 후 유지). `SessionStatePayload.translateMode`(선택 필드)로 Watch에 알리고, Watch 번역 버튼은 `translateMode` 메시지를 보낸다. 기준은 iPhone이며, 값이 다를 때만 바꿔 메시지가 되돌아 반복되지 않는다. 실시간·기록 화면 모두 `TranslateToggleButton`(번역 켜짐/꺼짐) 하나로 켜고 끈다.
+- 단어 찾기: ‘범위 선택’ 모드를 없애고 `SelectableWords`가 항상 길게 누르기(0.35초)를 받아 손을 떼면 바로 사전(끌면 여러 단어). 짧게 누르기는 다시 듣기.
+- 실시간 자동 스크롤: 사용자가 손으로 스크롤해 맨 아래(40pt 이내)를 벗어나거나 사전 시트가 열려 있으면 멈추고 ‘최신 대화로 ↓ (새 문장 n)’ 버튼을 띄운다(`onScrollPhaseChange`·`onScrollGeometryChange`).
+- 기록 상세: `ParagraphGrouping`(ListenCore)으로 문단을 묶는다 — 앞 단위와 2초 이상 쉬면 새 문단, 8단위 이상이면 문장부호로 끝난 곳에서, 12단위면 무조건 나눔. 문단 카드는 단어마다 문장 위치를 알고 있어 짧게 누르면 `SegmentPlayer.tap(position:)`, 재생 중 문장은 파란색. 머리는 `‹ 10월 19일 (월) 오후 6:14 공유` 한 줄, 길이·문장 수·구간 시각·확정 이유는 표시하지 않는다.
 
 ## 12. 보안·개인정보
 - API 키는 Keychain에만 저장하고 로그·크래시 리포트에 남기지 않는다. 설정 화면에는 마지막 4자리만 보인다.

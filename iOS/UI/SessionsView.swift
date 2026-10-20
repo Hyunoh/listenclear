@@ -18,7 +18,7 @@ struct SessionsView: View {
                     Section(day) {
                         ForEach(sessions.filter { $0.dayLabel == day }) { session in
                             NavigationLink {
-                                SessionDetailView(player: model.player, settings: model.settings, session: session)
+                                SessionDetailView(player: model.player, session: session)
                             } label: {
                                 SessionRow(session: session)
                             }

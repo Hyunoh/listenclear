@@ -43,7 +43,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var translations: [Int: String] = [:]
     @Published private(set) var isTranslating = false
     /// 연속 번역 (Watch의 번역 버튼으로 켜고 끈다): 켜져 있으면 새로 확정되는 문장을 모두 자동 번역한다
-    @Published private(set) var autoTranslate = false
+    @Published private(set) var autoTranslate = false   // init에서 settings.translateOn으로 복원
     @Published private(set) var droppedChunks = 0
 
     // MARK: 내부 상태
@@ -110,6 +110,9 @@ final class AppModel: ObservableObject {
 
         let settings = self.settings
         dictionary.claudeModel = { settings.claudeModel }
+
+        // 지난번 번역 켜짐 상태를 복원한다
+        autoTranslate = settings.translateOn
 
         // 지난번에 켜 두었던 Watch 대기 모드를 다시 켠다
         if settings.watchStandby { setStandby(true, remember: false) }
@@ -398,7 +401,10 @@ final class AppModel: ObservableObject {
             } catch {
                 notice = error.localizedDescription
                 // 키 문제·한도 초과처럼 다시 해도 안 되는 오류면 연속 번역을 멈춘다
-                if let failure = error as? TranslationError, !failure.isRetryable { autoTranslate = false }
+                if let failure = error as? TranslationError, !failure.isRetryable {
+                    autoTranslate = false
+                    settings.translateOn = false
+                }
                 sendState()
             }
             translatingIDs.subtract(targetIDs)
@@ -407,17 +413,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 연속 번역 켜기/끄기. 켜는 순간 Watch 화면에 보이는 최근 문장까지 번역한다.
+    /// 번역 켜기/끄기 (iPhone 버튼·Watch 버튼·설정 공용, 양쪽 연동).
+    /// 켜면 지금까지의 문장 중 번역 안 된 것을 모두 번역하고, 끌 때까지 새로 확정되는 문장을 모두 번역한다.
+    /// 상태는 저장되어 앱을 다시 실행해도 유지되고, Watch에도 알려 같은 상태로 맞춘다.
     func setAutoTranslate(_ on: Bool) {
-        guard autoTranslate != on else {
-            if on { sendTranscript() }
-            return
-        }
+        let changed = autoTranslate != on
         autoTranslate = on
-        if on {
-            settings.showTranslation = true
-            translate(ids: units.suffix(8).map(\.index))
-        }
+        settings.translateOn = on
+        if on { translate(ids: units.map(\.index)) }
+        if changed { sendState() } else if on { sendTranscript() }
     }
 
     // MARK: - Watch 단어 조회 (PRD F3-2, F3-5)
@@ -487,7 +491,8 @@ final class AppModel: ObservableObject {
             engine: activeEngine ?? settings.engine,
             inputSource: currentSource,
             preset: settings.segmentPreset.rawValue,
-            notice: notice
+            notice: notice,
+            translateMode: autoTranslate
         ))
         connectivity.send(state)
         connectivity.updateContext(state)

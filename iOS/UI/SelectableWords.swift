@@ -1,13 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// 단어를 누르거나 길게 누른 채 끌어서 고를 수 있는 문장 (PRD F3: 탭·드래그로 사전 조회)
-/// - 단어 탭: 그 단어를 바로 조회
-/// - 길게 누른 뒤 끌기: 처음 단어부터 손가락이 있는 단어까지 범위를 골라, 손을 떼면 조회
+/// 받아쓴 문장을 단어 단위로 배치해 보여 준다 (PRD F3, 2026-10-20 개편).
+/// - 단어를 **길게 누르면**(0.35초) 그 단어를, 누른 채 옆으로 끌면 처음 단어부터 손가락이 있는 단어까지를
+///   손을 뗄 때 바로 조회한다. 별도의 ‘범위 선택’ 모드는 없다.
+/// - 짧게 누르기: `onTapWord`가 있으면 누른 단어 번호를 알려 주고(기록 문단에서 그 문장 다시 듣기),
+///   없으면 이 뷰가 받지 않으므로 부모가 다시 듣기 등에 쓴다.
+/// - 끄는 동안에는 화면 스크롤을 잠시 멈춘다 → onSelectingChange
 struct SelectableWords: View {
     let words: [String]
     var font: Font = .system(.title3, design: .serif)
     var color: Color = .primary
+    /// 이 범위의 단어만 강조색으로 그린다 (문단 안에서 재생 중인 문장)
+    var accented: Range<Int>?
     /// 조회 중인 범위 (시트가 열려 있는 동안 강조)
     var highlighted: ClosedRange<Int>?
     /// 문장 끝에 붙이는 이어짐 표시 등 (고를 수 없음)
@@ -16,12 +21,14 @@ struct SelectableWords: View {
     var onSelect: ((ClosedRange<Int>) -> Void)?
     /// 길게 눌러 범위를 고르기 시작하면 true, 끝나면 false (부모가 스크롤을 잠시 멈추는 데 쓴다)
     var onSelectingChange: ((Bool) -> Void)?
+    /// 단어를 짧게 누르면 호출 (nil이면 짧게 누르기를 부모에게 넘긴다)
+    var onTapWord: ((Int) -> Void)?
 
     @State private var frames: [Int: CGRect] = [:]
     @State private var anchor: Int?
     @State private var dragRange: ClosedRange<Int>?
     @State private var space = UUID()
-    /// 길게 눌러 끈 직후 손을 뗄 때 탭으로도 인식되는 것을 막는다
+    /// 길게 누른 뒤 손을 뗄 때 짧게 누르기로 한 번 더 처리되지 않게 막는다
     @State private var suppressTapUntil = Date.distantPast
 
     var body: some View {
@@ -29,7 +36,7 @@ struct SelectableWords: View {
             ForEach(Array(words.enumerated()), id: \.offset) { index, word in
                 Text(word)
                     .font(font)
-                    .foregroundStyle(color)
+                    .foregroundStyle(accented?.contains(index) == true ? Color.lcAccent : color)
                     .padding(.horizontal, 1)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
@@ -55,20 +62,18 @@ struct SelectableWords: View {
         .gesture(RangePressRecognizer(enabled: onSelect != nil) { state, point in
             handleRangePress(state, at: point)
         })
-        .simultaneousGesture(
-            SpatialTapGesture(coordinateSpace: .named(space)).onEnded { value in
-                guard dragRange == nil, Date() > suppressTapUntil else { return }
-                if let index = wordIndex(at: value.location) { onSelect?(index...index) }
-            },
-            including: onSelect == nil ? .subviews : .all
-        )
+        .gesture(SpatialTapGesture(coordinateSpace: .named(space)).onEnded { value in
+            guard Date() >= suppressTapUntil, let index = wordIndex(at: value.location) else { return }
+            onTapWord?(index)
+        }, isEnabled: onTapWord != nil)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(onSelect == nil ? "" : "단어를 누르면 사전에서 찾습니다. 길게 누른 채 끌면 여러 단어를 고릅니다.")
+        .accessibilityHint(onSelect == nil ? "" : "단어를 길게 누르면 사전에서 찾습니다. 길게 누른 채 끌면 여러 단어를 고릅니다.")
     }
 
     private func handleRangePress(_ state: UIGestureRecognizer.State, at point: CGPoint) {
         switch state {
         case .began:
+            suppressTapUntil = .distantFuture
             onSelectingChange?(true)
             if let index = wordIndex(at: point) {
                 anchor = index
@@ -79,9 +84,11 @@ struct SelectableWords: View {
             if anchor == nil { anchor = index }
             if let anchor { dragRange = min(anchor, index)...max(anchor, index) }
         case .ended:
+            suppressTapUntil = Date().addingTimeInterval(0.4)
             finishDrag()
             onSelectingChange?(false)
         case .cancelled, .failed:
+            suppressTapUntil = Date().addingTimeInterval(0.4)
             anchor = nil
             dragRange = nil
             onSelectingChange?(false)
@@ -91,7 +98,6 @@ struct SelectableWords: View {
     }
 
     private func finishDrag() {
-        suppressTapUntil = Date().addingTimeInterval(0.4)
         if let dragRange { onSelect?(dragRange) }
         anchor = nil
         dragRange = nil
@@ -123,7 +129,7 @@ private struct RangePressRecognizer: UIGestureRecognizerRepresentable {
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let recognizer = UILongPressGestureRecognizer()
-        recognizer.minimumPressDuration = 0.3
+        recognizer.minimumPressDuration = 0.35
         recognizer.allowableMovement = 8
         recognizer.isEnabled = enabled
         return recognizer
