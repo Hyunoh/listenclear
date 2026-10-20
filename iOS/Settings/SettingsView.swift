@@ -33,6 +33,14 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    Toggle(isOn: Binding(get: { settings.watchAutoRecord }, set: { model.setWatchAutoRecord($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Watch 앱을 열면 바로 녹음")
+                            Text("컴플리케이션·제어 센터·앱 아이콘 어느 것으로 열어도 바로 녹음을 시작합니다. 손목을 들어 화면이 다시 켜질 때는 시작하지 않습니다.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 } header: {
                     Text("인식")
                 } footer: {

@@ -35,7 +35,7 @@ struct RecordProvider: TimelineProvider {
 
 struct RecordComplication: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "ListenClearRecord", provider: RecordProvider()) { _ in
+        StaticConfiguration(kind: QuickStart.complicationKind, provider: RecordProvider()) { _ in
             RecordComplicationView()
         }
         .configurationDisplayName("ListenClear 녹음")
@@ -48,8 +48,9 @@ struct RecordComplicationView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
+        // widgetURL은 watchOS에서 앱에 전달되지 않는 경우가 있어 쓰지 않는다(2026-10-20 실기기에서 녹음이 시작되지 않음).
+        // 누르면 시스템이 kind 이름의 NSUserActivity로 앱을 연다 → QuickStart.matches(_: NSUserActivity)
         content
-            .widgetURL(QuickStart.url)
             .containerBackground(for: .widget) { Color.clear }
     }
 

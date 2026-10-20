@@ -424,6 +424,12 @@ final class AppModel: ObservableObject {
         if changed { sendState() } else if on { sendTranscript() }
     }
 
+    /// ‘Watch 앱을 열면 바로 녹음’ 설정을 바꾸고 Watch에 알린다 (Watch가 꺼져 있으면 다음 연결 때 전달)
+    func setWatchAutoRecord(_ on: Bool) {
+        settings.watchAutoRecord = on
+        sendState()
+    }
+
     // MARK: - Watch 단어 조회 (PRD F3-2, F3-5)
 
     /// Watch가 고른 단어를 사전에서 찾아 품사·핵심 뜻 1~2개를 돌려준다
@@ -492,7 +498,8 @@ final class AppModel: ObservableObject {
             inputSource: currentSource,
             preset: settings.segmentPreset.rawValue,
             notice: notice,
-            translateMode: autoTranslate
+            translateMode: autoTranslate,
+            autoRecordOnOpen: settings.watchAutoRecord
         ))
         connectivity.send(state)
         connectivity.updateContext(state)

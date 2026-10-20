@@ -7,6 +7,8 @@ final class AppSettings: ObservableObject {
 
     /// Watch 대기 모드 (사용자가 켜 두면 앱을 다시 실행해도 유지)
     @Published var watchStandby: Bool { didSet { defaults.set(watchStandby, forKey: "watchStandby") } }
+    /// Watch 앱을 열면 바로 녹음 (컴플리케이션·제어 센터·앱 아이콘, 손목 들기는 제외). Watch에 전달해 저장한다.
+    @Published var watchAutoRecord: Bool { didSet { defaults.set(watchAutoRecord, forKey: "watchAutoRecord") } }
     @Published var engine: EngineKind { didSet { defaults.set(engine.rawValue, forKey: "engine") } }
     @Published var segmentPreset: SegmentPreset { didSet { defaults.set(segmentPreset.rawValue, forKey: "segmentPreset") } }
     @Published var customPauseSec: Double { didSet { defaults.set(customPauseSec, forKey: "customPauseSec") } }
@@ -26,6 +28,7 @@ final class AppSettings: ObservableObject {
     init() {
         defaults.register(defaults: [
             "watchStandby": false,
+            "watchAutoRecord": false,
             "engine": EngineKind.deepgram.rawValue,
             "segmentPreset": SegmentPreset.balanced.rawValue,
             "customPauseSec": 2.0,
@@ -38,6 +41,7 @@ final class AppSettings: ObservableObject {
             "claudeModel": ClaudeAPI.Model.opus.rawValue
         ])
         watchStandby = defaults.bool(forKey: "watchStandby")
+        watchAutoRecord = defaults.bool(forKey: "watchAutoRecord")
         engine = EngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .deepgram
         segmentPreset = SegmentPreset(rawValue: defaults.string(forKey: "segmentPreset") ?? "") ?? .balanced
         customPauseSec = defaults.double(forKey: "customPauseSec")

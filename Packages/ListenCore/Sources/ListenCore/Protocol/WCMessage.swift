@@ -148,14 +148,17 @@ public struct SessionStatePayload: Codable, Equatable, Sendable {
     public var notice: String?
     /// 번역 켜짐/꺼짐 (iPhone·Watch 연동). 이전 버전 iPhone이 보내면 nil.
     public var translateMode: Bool?
+    /// Watch 앱을 열면 바로 녹음 (iPhone 설정). 이전 버전 iPhone이 보내면 nil.
+    public var autoRecordOnOpen: Bool?
     public init(isRecording: Bool, engine: EngineKind, inputSource: InputSource, preset: String, notice: String? = nil,
-                translateMode: Bool? = nil) {
+                translateMode: Bool? = nil, autoRecordOnOpen: Bool? = nil) {
         self.isRecording = isRecording
         self.engine = engine
         self.inputSource = inputSource
         self.preset = preset
         self.notice = notice
         self.translateMode = translateMode
+        self.autoRecordOnOpen = autoRecordOnOpen
     }
 }
 

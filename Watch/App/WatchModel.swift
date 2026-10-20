@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import WatchKit
 import ListenCore
 
 /// Watch 앱 상태. 녹음은 Watch에서 하고, 인식·확정은 iPhone이 해서 결과 스냅샷을 보내 준다.
@@ -33,9 +34,13 @@ final class WatchModel: ObservableObject {
     @Published private(set) var lookup: WatchLookup?
 
     private var pingTimer: Timer?
-    /// 화면에 올라와 있는지 (빠른 실행 녹음은 화면이 활성일 때 시작한다)
-    private var sceneActive = false
     private var quickStartObserver: NSObjectProtocol?
+    /// 빠른 실행 신호를 받은 시각 (화면이 활성이 되면 녹음 시작, 20초 지나면 버림)
+    private var quickStartAt: Date?
+    /// 직전 화면 상태: 백그라운드 → 활성이면 앱을 새로 연 것, 비활성 → 활성이면 손목을 든 것
+    private var lastPhase: ScenePhase = .background
+    /// 이번 실행에서 ‘앱을 열었을 때’ 처리를 한 번이라도 했는지
+    private var openHandled = false
     private var nextLookupID = 0
     private var lookupTimeout: Timer?
 
@@ -44,16 +49,19 @@ final class WatchModel: ObservableObject {
         static let startedAt = "watch.recordStartedAt"
         static let eventLog = "watch.eventLog"
         static let translateMode = "watch.translateMode"
+        static let autoRecordOnOpen = "watch.autoRecordOnOpen"
     }
 
     init() {
         eventLog = defaults.stringArray(forKey: Key.eventLog) ?? []
         showTranslation = defaults.bool(forKey: Key.translateMode)
-        // 제어 센터 버튼이 앱 안에서 실행되면 알림으로 알려 준다
+        // 컴플리케이션·제어 센터 버튼으로 열린 신호는 모두 이 알림으로 모인다 (QuickStart)
         quickStartObserver = NotificationCenter.default.addObserver(forName: QuickStart.notification, object: nil,
-                                                                    queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.consumeQuickStart() }
+                                                                    queue: .main) { [weak self] note in
+            let source = note.userInfo?["source"] as? String ?? "알 수 없음"
+            Task { @MainActor in self?.quickStartSignal(source) }
         }
+        QuickStart.observeDarwin()
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
         connectivity.onReachabilityChange = { [weak self] reachable in
             guard let self else { return }
@@ -104,19 +112,35 @@ final class WatchModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            sceneActive = true
             log("화면 활성")
             resumeIfNeeded(reason: "화면 활성화 후")
-            consumeQuickStart()
+            // 백그라운드에서 돌아왔거나 이번 실행의 첫 활성화면 앱을 새로 연 것 (손목 들기는 비활성 → 활성)
+            appOpened(fresh: lastPhase == .background || !openHandled)
         case .inactive:
-            sceneActive = false
             log("화면 비활성(어두워짐)")
         case .background:
-            sceneActive = false
             log("백그라운드 전환")
         @unknown default:
             break
         }
+        lastPhase = phase
+    }
+
+    /// 첫 화면이 나타날 때 (처음 실행하면 화면 상태 변화 알림이 첫 활성화를 놓칠 수 있어 여기서도 확인한다)
+    func viewAppeared() {
+        guard !openHandled, appIsActive else { return }
+        appOpened(fresh: true)
+    }
+
+    private var appIsActive: Bool { WKApplication.shared().applicationState == .active }
+
+    /// 앱이 화면에 올라왔을 때: 빠른 실행 요청이 있거나, ‘앱을 열면 바로 녹음’이 켜져 있고 새로 연 것이면 녹음 시작
+    private func appOpened(fresh: Bool) {
+        openHandled = true
+        consumeQuickStart()
+        guard fresh, !isRecording, defaults.bool(forKey: Key.autoRecordOnOpen) else { return }
+        log("앱을 열어 바로 녹음 시작")
+        start()
     }
 
     /// 녹음 중이어야 하는데 마이크가 멈춰 있으면 다시 시작한다.
@@ -147,17 +171,37 @@ final class WatchModel: ObservableObject {
 
     // MARK: - 빠른 실행 (컴플리케이션·제어 센터 버튼)
 
-    /// 컴플리케이션을 눌러 `listenclear://record`로 열렸을 때
+    /// `listenclear://record`로 열렸을 때
     func openURL(_ url: URL) {
         guard QuickStart.matches(url) else { return }
-        QuickStart.pending = true
+        quickStartSignal("URL")
+    }
+
+    /// 컴플리케이션을 눌러 열렸을 때 (위젯 kind 이름의 활동)
+    func continueActivity(_ activity: NSUserActivity) {
+        guard QuickStart.matches(activity) else { return }
+        quickStartSignal("컴플리케이션")
+    }
+
+    private func quickStartSignal(_ source: String) {
+        log("빠른 실행 신호: \(source)")
+        quickStartAt = Date()
         consumeQuickStart()
     }
 
     /// 빠른 실행 요청이 있으면 화면이 활성일 때 녹음을 시작한다 (이미 녹음 중이면 그대로 둔다)
     private func consumeQuickStart() {
-        guard QuickStart.pending, sceneActive else { return }
-        QuickStart.pending = false
+        guard let at = quickStartAt else { return }
+        guard Date().timeIntervalSince(at) < 20 else {
+            quickStartAt = nil
+            return
+        }
+        guard appIsActive else {
+            // 앱이 아직 화면에 올라오는 중이면 잠시 뒤 다시 확인한다 (화면 상태 알림이 늦거나 오지 않는 경우 대비)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.consumeQuickStart() }
+            return
+        }
+        quickStartAt = nil
         guard !isRecording else { return }
         log("빠른 실행으로 녹음 시작")
         start()
@@ -326,6 +370,7 @@ final class WatchModel: ObservableObject {
                 defaults.set(mode, forKey: Key.translateMode)
                 log(mode ? "번역 켬 (iPhone)" : "번역 끔 (iPhone)")
             }
+            if let auto = state.autoRecordOnOpen { defaults.set(auto, forKey: Key.autoRecordOnOpen) }
             if let text = state.notice, text != notice { notice = text }
             // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다
             if !state.isRecording, isRecording, mic.isRunning {

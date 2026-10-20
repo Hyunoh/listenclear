@@ -448,7 +448,11 @@ final class SegmentPolicy {
 - 새 타깃 `ListenClearWatchWidgets`(watchOS 위젯 확장, 배포 watchOS 10, 번들 ID `$(LC_BUNDLE_ID).watchkitapp.widgets`)를 Watch 앱에 넣는다. 무료 계정은 App ID가 하나 늘어난다(7일 10개 한도).
 - 컴플리케이션(원형·모서리·인라인·직사각형, watchOS 10 이상): `widgetURL(listenclear://record)` → Watch 앱 `onOpenURL` → `WatchModel.openURL`.
 - 제어 센터 버튼(watchOS 26 이상, `ControlWidgetButton` + `StartRecordingIntent`(`openAppWhenRun`)): 인텐트는 앱·확장 양쪽에 들어 있는 `WatchShared/QuickStart.swift`에 있고, 앱 안에서 `QuickStart.request()`로 알린다.
-- 두 요청 모두 `QuickStart.pending`을 세우고, 화면이 활성(`scenePhase == .active`)일 때 `WatchModel.start()`를 부른다(이미 녹음 중이면 무시).
+- 실기기 확인 결과(2026-10-20) 두 방법 모두 앱만 열리고 녹음은 시작되지 않아 감지 경로를 보강했다.
+  - 컴플리케이션: watchOS에서 `widgetURL`이 앱에 전달되지 않는 사례가 있어 쓰지 않는다. 누르면 시스템이 위젯 kind(`ListenClearRecord`) 이름의 NSUserActivity로 앱을 열므로 `onContinueUserActivity`, 앱 대리자 `handle(_:)`·`handleUserActivity(_:)`에서 모두 받는다(URL도 계속 받음).
+  - 제어 센터: `perform`이 위젯 확장에서 실행되면 Darwin 알림(`CFNotificationCenterGetDarwinNotifyCenter`, 권한 불필요)으로 앱에 알린다.
+  - 모든 신호는 `QuickStart.notification`으로 모이고, `WatchModel`은 신호 시각을 기억했다가 `WKApplication.applicationState == .active`일 때(20초 이내) `start()`를 부른다. 처음 실행할 때 화면 상태 변화 알림이 첫 활성화를 놓치는 경우에 대비해 첫 화면 `onAppear`에서도 확인한다. 어느 경로로 왔는지는 Watch 진단 기록(`빠른 실행 신호: …`)에 남긴다.
+- ‘Watch 앱을 열면 바로 녹음’(iPhone 설정, `AppSettings.watchAutoRecord`, 기본 꺼짐): `SessionStatePayload.autoRecordOnOpen`과 applicationContext로 Watch에 전달·저장한다. Watch는 화면 상태가 백그라운드 → 활성이거나 이번 실행의 첫 활성화일 때만 녹음을 시작하고, 손목 들기(비활성 → 활성)는 제외한다.
 - 두 번 탭(watchOS 11 이상): 녹음 버튼에 `handGestureShortcut(.primaryAction)`. 아내 Watch(watchOS 10.6.2)는 컴플리케이션만 해당되며, 한 빌드가 OS 버전에 따라 자동으로 나뉜다.
 
 ## 12. 보안·개인정보
