@@ -26,7 +26,8 @@ final class EngineRouter {
         }
     }
 
-    /// 요청한 엔진으로 시작하고, 실패하면 Apple 온디바이스로 폴백한다.
+    /// 요청한 엔진으로 시작하고, 실패하면 다른 엔진으로 자동 전환한다.
+    /// Deepgram 실패 → Apple 온디바이스, Apple 실패 → Deepgram(키가 있을 때). 녹음은 되는데 글이 안 나오는 상황을 막는다.
     func start(_ kind: EngineKind, timelineOffset: Double, allowFallback: Bool) async {
         isStarting = true
         defer {
@@ -37,13 +38,20 @@ final class EngineRouter {
             try await startEngine(kind, timelineOffset: timelineOffset)
         } catch {
             onNotice?(error.localizedDescription)
-            guard allowFallback, kind != .apple else { return }
+            guard allowFallback, let other = fallback(for: kind) else { return }
             do {
-                try await startEngine(.apple, timelineOffset: timelineOffset)
-                onNotice?("Apple 온디바이스 엔진으로 전환했습니다.")
+                try await startEngine(other, timelineOffset: timelineOffset)
+                onNotice?(other == .apple ? "Apple 온디바이스 엔진으로 전환했습니다." : "Deepgram 엔진으로 전환했습니다.")
             } catch {
                 onNotice?("인식 엔진을 시작하지 못했습니다: \(error.localizedDescription)")
             }
+        }
+    }
+
+    private func fallback(for kind: EngineKind) -> EngineKind? {
+        switch kind {
+        case .apple: return KeychainStore.get(.deepgram) == nil ? nil : .deepgram
+        case .deepgram, .openai: return .apple
         }
     }
 
@@ -71,6 +79,11 @@ final class EngineRouter {
         let engine = try makeEngine(kind)
         engine.onEvent = { [weak self] event in
             Task { @MainActor in self?.onEvent?(event) }
+        }
+        if let apple = engine as? AppleSpeechEngine {
+            apple.onStatus = { [weak self] text in
+                Task { @MainActor in self?.onNotice?(text) }
+            }
         }
         try await engine.start(timelineOffset: timelineOffset)
         backlog.forEach { engine.feed($0) }

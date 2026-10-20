@@ -154,7 +154,9 @@ protocol TranscriptionEngine: AnyObject, Sendable {
 
 ### 5.2 Apple 온디바이스 (`AppleSpeechEngine`)
 - `SpeechAnalyzer` + `SpeechTranscriber(locale: en-US, reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])`
-- 최초 사용 시 `AssetInventory`로 영어 모델 설치를 확인·요청한다.
+- 시작할 때마다 `SpeechTranscriber.supportedLocale(equivalentTo:)`로 언어를 확인하고 `AssetInventory.reserve(locale:)`로 예약한다(이미 `reservedLocales`에 있으면 생략, 한도가 차면 이 앱의 다른 예약을 풀고 다시 시도). 예약 없이 모델을 확인하면 “not subscribed to transcription.en” 오류로 시작하지 못한다(2026-10-20 실측). iOS가 오래 쓰지 않은 예약을 풀 수 있어 매번 확인한다.
+- 그다음 `AssetInventory.assetInstallationRequest`로 영어 모델 설치를 확인·요청한다(내려받는 동안 “내려받는 중” 안내).
+- 엔진 시작 실패 시 자동 전환(`EngineRouter.start`, 설정 ‘엔진 실패 시 다른 엔진으로 자동 전환’): Deepgram → Apple, Apple → Deepgram(키가 있을 때).
 - 입력 포맷은 `SpeechAnalyzer.bestAvailableAudioFormat`에 맞춰 변환한다.
 - volatile 결과 → interim, final 결과 → final. `audioTimeRange`에서 시작·끝 시간을 얻는다.
 

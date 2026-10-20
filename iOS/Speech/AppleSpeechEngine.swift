@@ -7,6 +7,8 @@ import ListenCore
 final class AppleSpeechEngine: TranscriptionEngine {
     let kind: EngineKind = .apple
     var onEvent: ((EngineEvent) -> Void)?
+    /// 준비 상태 안내 (예: 영어 인식 모델을 처음 내려받는 중)
+    var onStatus: ((String) -> Void)?
 
     private var analyzer: SpeechAnalyzer?
     private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
@@ -25,15 +27,27 @@ final class AppleSpeechEngine: TranscriptionEngine {
             throw EngineError.failed("음성 인식 권한이 필요합니다. 설정 > 개인정보 보호 > 음성 인식에서 허용해 주세요.")
         }
 
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
+            throw EngineError.unsupported("이 iPhone에서는 Apple 영어 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
+        }
         let transcriber = SpeechTranscriber(
-            locale: Locale(identifier: "en-US"),
+            locale: locale,
             transcriptionOptions: [],
             reportingOptions: [.volatileResults],
             attributeOptions: [.audioTimeRange]
         )
-        // 영어 인식 모델이 없으면 내려받는다 (최초 1회)
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await request.downloadAndInstall()
+        do {
+            // iOS 26: 앱이 쓸 언어를 먼저 예약해야 모델 상태를 확인·사용할 수 있다.
+            // 예약하지 않으면 "not subscribed to transcription.en" 오류가 난다 (2026-10-20 실측).
+            // iOS가 오래 쓰지 않은 예약을 풀 수 있으므로 시작할 때마다 확인한다.
+            try await Self.reserve(locale)
+            // 영어 인식 모델이 없으면 내려받는다 (최초 1회)
+            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                onStatus?("Apple 영어 인식 모델을 내려받는 중입니다 (처음 한 번)…")
+                try await request.downloadAndInstall()
+            }
+        } catch {
+            throw EngineError.failed("Apple 인식 모델을 준비하지 못했습니다. 인터넷 연결을 확인하거나 Deepgram으로 바꿔 주세요. (\(error.localizedDescription))")
         }
 
         let analyzer = SpeechAnalyzer(modules: [transcriber])
@@ -77,6 +91,19 @@ final class AppleSpeechEngine: TranscriptionEngine {
         try? await analyzer?.finalizeAndFinishThroughEndOfInput()
         resultsTask?.cancel()
         analyzer = nil
+    }
+
+    /// 언어 예약. 예약 한도가 차 있으면 이 앱이 예약해 둔 다른 언어를 풀고 다시 시도한다.
+    private static func reserve(_ locale: Locale) async throws {
+        let reserved = await AssetInventory.reservedLocales
+        if reserved.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) { return }
+        if try await AssetInventory.reserve(locale: locale) { return }
+        for other in reserved where other.identifier(.bcp47) != locale.identifier(.bcp47) {
+            _ = await AssetInventory.release(reservedLocale: other)
+        }
+        guard try await AssetInventory.reserve(locale: locale) else {
+            throw EngineError.failed("영어 인식 언어를 예약하지 못했습니다.")
+        }
     }
 
     // MARK: - 결과 → 단어

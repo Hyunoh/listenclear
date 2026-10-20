@@ -24,7 +24,7 @@ struct SettingsView: View {
                         Text(EngineKind.apple.label).tag(EngineKind.apple)
                         Text(EngineKind.deepgram.label).tag(EngineKind.deepgram)
                     }
-                    Toggle("클라우드 실패 시 온디바이스로 전환", isOn: $settings.autoFallback)
+                    Toggle("엔진 실패 시 다른 엔진으로 자동 전환", isOn: $settings.autoFallback)
                     Toggle(isOn: Binding(get: { model.standby }, set: { model.setStandby($0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Watch 대기 모드")
