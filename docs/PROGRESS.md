@@ -1,6 +1,6 @@
 # ListenClear 진행 기록 (작업 이어 하기용)
 
-> 마지막 갱신: 2026-10-16 · 현재 상태: **기본 기능 완성, 사용자가 실사용 중.** 추가하고 싶은 기능이 생기면 새 세션에서 이어서 작업한다.
+> 마지막 갱신: 2026-10-20 · 현재 상태: **실사용 피드백 5가지 반영 완료, 사용자 실기기 확인 대기.**
 > 다음 세션은 이 문서와 `CLAUDE.md`, `docs/PRD.md`, `docs/TRD.md`를 먼저 읽고 시작한다.
 
 ## 사용자·환경
@@ -31,6 +31,19 @@
 - Phase 5: 앱 만료 알림, 자동 재설치 켜기(install-agent.sh), `reinstall.sh --force` 무인 재설치 (2026-10-16 확인)
 - 앱 아이콘: Claude Design 시안 B(말풍선 속 파형과 글), iPhone·Watch 각각 (`iOS|Watch/Resources/Assets.xcassets/AppIcon`, 원본 `docs/design/app-icon`)
 
+## 2026-10-20 실사용 피드백 반영 (코드 완료, 실기기 확인 대기)
+시뮬레이터(Artifact 캔버스 ‘실사용 개선안 시뮬레이션 (10월 20일)’, `Sim-v2.dc.html`)로 사용자 승인 후 구현.
+1. iPhone 잠금·앱 꺼짐 상태에서 Watch 녹음 실패, `avfaudio 2003329396`, 대기 모드 켜면 앱 종료 → 무음 재생(`KeepAliveAudio`)으로 유지, 마이크 실패 시 정리 (커밋 `1d19a68`)
+2. Watch 빠른 실행: 컴플리케이션(watchOS 10+), 제어 센터 버튼(watchOS 26+), 두 번 탭(watchOS 11+) — 새 위젯 확장 타깃
+3. 번역 켜짐/꺼짐 저장·iPhone·Watch 연동 (끌 때까지 모든 문장 번역)
+4. 단어 길게 누르기 → 바로 사전, 위로 스크롤·사전 보는 중에는 자동 스크롤 멈춤 + ‘최신 대화로 ↓’
+5. 기록 상세: 문단 보기(2초 이상 쉬면 새 문단), 머리 한 줄, 시간·확정 이유 숨김, 작은 번역 버튼
+
+확인할 것:
+- iPhone 앱을 열어 둔 채 잠금 → Watch 녹음 → 받아쓰기 되는지 / 앱을 위로 밀어 완전히 종료한 상태에서도 되는지(iOS 정책상 안 될 수 있음)
+- 설정에서 Watch 대기 모드를 여러 번 켜고 꺼도 앱이 종료되지 않는지
+- 컴플리케이션·제어 센터 버튼·두 번 탭으로 녹음 시작, 번역 연동, 길게 눌러 사전, 기록 문단 보기
+
 ## 아직 확인 못 한 것
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (2026-10-16 설치 기준, 약 10월 21~23일에 Mac 알림·`build/auto-reinstall.log` 확인)
 
@@ -53,6 +66,9 @@
 | Watch↔iPhone 메시지 | `Packages/ListenCore/Sources/ListenCore/Protocol/WCMessage.swift` |
 | Watch 화면·상태 | `Watch/Views/RecordView.swift`, `Watch/Views/WordLookupView.swift`, `Watch/App/WatchModel.swift` |
 | 실시간·기록·노트·퀴즈 화면 | `iOS/UI/` (LiveTranscriptView, SessionDetailView, NotesView, QuizView, DictionarySheet) |
+| 기록 문단 묶기 | ListenCore `Transcript/ParagraphGrouping.swift` |
+| 잠금·백그라운드 유지(무음 재생) | `iOS/Audio/KeepAliveAudio.swift` |
+| Watch 빠른 실행(컴플리케이션·제어 센터) | `WatchWidgets/`, `WatchShared/QuickStart.swift` |
 | 다시 듣기 | `iOS/Audio/SegmentPlayer.swift`, `iOS/UI/PlaybackControls.swift` |
 | 번역(DeepL) | `iOS/Translation/TranslationService.swift`, ListenCore `Translation/` |
 | 사전(Oxford)·AI 풀이·Thesaurus | `iOS/Dictionary/`, ListenCore `Dictionary/`·`Thesaurus/` |

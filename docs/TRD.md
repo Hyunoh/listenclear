@@ -444,6 +444,13 @@ final class SegmentPolicy {
 - 실시간 자동 스크롤: 사용자가 손으로 스크롤해 맨 아래(40pt 이내)를 벗어나거나 사전 시트가 열려 있으면 멈추고 ‘최신 대화로 ↓ (새 문장 n)’ 버튼을 띄운다(`onScrollPhaseChange`·`onScrollGeometryChange`).
 - 기록 상세: `ParagraphGrouping`(ListenCore)으로 문단을 묶는다 — 앞 단위와 2초 이상 쉬면 새 문단, 8단위 이상이면 문장부호로 끝난 곳에서, 12단위면 무조건 나눔. 문단 카드는 단어마다 문장 위치를 알고 있어 짧게 누르면 `SegmentPlayer.tap(position:)`, 재생 중 문장은 파란색. 머리는 `‹ 10월 19일 (월) 오후 6:14 공유` 한 줄, 길이·문장 수·구간 시각·확정 이유는 표시하지 않는다.
 
+## 11.5 Watch 빠른 실행 (2026-10-20)
+- 새 타깃 `ListenClearWatchWidgets`(watchOS 위젯 확장, 배포 watchOS 10, 번들 ID `$(LC_BUNDLE_ID).watchkitapp.widgets`)를 Watch 앱에 넣는다. 무료 계정은 App ID가 하나 늘어난다(7일 10개 한도).
+- 컴플리케이션(원형·모서리·인라인·직사각형, watchOS 10 이상): `widgetURL(listenclear://record)` → Watch 앱 `onOpenURL` → `WatchModel.openURL`.
+- 제어 센터 버튼(watchOS 26 이상, `ControlWidgetButton` + `StartRecordingIntent`(`openAppWhenRun`)): 인텐트는 앱·확장 양쪽에 들어 있는 `WatchShared/QuickStart.swift`에 있고, 앱 안에서 `QuickStart.request()`로 알린다.
+- 두 요청 모두 `QuickStart.pending`을 세우고, 화면이 활성(`scenePhase == .active`)일 때 `WatchModel.start()`를 부른다(이미 녹음 중이면 무시).
+- 두 번 탭(watchOS 11 이상): 녹음 버튼에 `handGestureShortcut(.primaryAction)`. 아내 Watch(watchOS 10.6.2)는 컴플리케이션만 해당되며, 한 빌드가 OS 버전에 따라 자동으로 나뉜다.
+
 ## 12. 보안·개인정보
 - API 키는 Keychain에만 저장하고 로그·크래시 리포트에 남기지 않는다. 설정 화면에는 마지막 4자리만 보인다.
 - 클라우드로 보내는 데이터: 선택한 STT 엔진에는 오디오, 번역·LLM 제공자에는 해당 문장·표현만 보낸다.

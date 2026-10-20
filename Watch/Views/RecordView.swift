@@ -74,6 +74,7 @@ struct RecordView: View {
                 .font(.system(size: 14, weight: .bold))
         }
         .tint(model.isRecording ? .red : .blue)
+        .modifier(DoubleTapShortcut())
         .accessibilityLabel(model.isRecording ? "녹음 정지" : "녹음 시작")
     }
 
@@ -127,4 +128,15 @@ struct RecordView: View {
 struct SentenceToLookUp: Identifiable {
     let id = UUID()
     let text: String
+}
+
+/// 두 번 탭(엄지와 검지를 두 번 맞대기)으로 녹음 버튼 누르기. watchOS 11 이상에서만 동작한다.
+private struct DoubleTapShortcut: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(watchOS 11.0, *) {
+            content.handGestureShortcut(.primaryAction)
+        } else {
+            content
+        }
+    }
 }

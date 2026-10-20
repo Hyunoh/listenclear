@@ -66,13 +66,21 @@ targets:
     sources:
       - path: Watch
       - path: Shared
+      - path: WatchShared
     dependencies:
       - package: ListenCore
+      # 빠른 실행: 시계 화면 컴플리케이션 + 제어 센터 버튼(watchOS 26 이상)
+      - target: ListenClearWatchWidgets
+        embed: true
     info:
       path: Watch/Info.plist
       properties:
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
         WKApplication: true
+        # 컴플리케이션을 누르면 listenclear://record 로 앱이 열리고 바로 녹음을 시작한다
+        CFBundleURLTypes:
+          - CFBundleURLName: listenclear
+            CFBundleURLSchemes: [listenclear]
         WKCompanionAppBundleIdentifier: $(LC_BUNDLE_ID)
         UIBackgroundModes: [audio]
         # 녹음 중 화면이 어두워져도 실행을 유지: 운동 세션(1순위), 확장 실행 세션(대안) — Watch/App/ScreenKeeper.swift
@@ -91,3 +99,23 @@ targets:
         TARGETED_DEVICE_FAMILY: "4"
         # 앱 아이콘: Watch/Resources/Assets.xcassets/AppIcon (원형 마스크용 Watch 전용 시안)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  # Watch 빠른 실행 위젯 확장 (2026-10-20). 무료 계정에서는 App ID가 하나 늘어난다.
+  ListenClearWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: WatchWidgets
+      - path: WatchShared
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).watchkitapp.widgets
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "4"

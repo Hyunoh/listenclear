@@ -15,6 +15,7 @@ Config/Secrets.xcconfig
 # XcodeGen이 생성하는 Info.plist
 iOS/Info.plist
 Watch/Info.plist
+WatchWidgets/Info.plist
 
 .DS_Store
 

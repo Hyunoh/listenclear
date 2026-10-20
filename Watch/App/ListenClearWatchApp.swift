@@ -9,6 +9,8 @@ struct ListenClearWatchApp: App {
         WindowGroup {
             RecordView()
                 .environmentObject(model)
+                // 시계 화면 컴플리케이션: listenclear://record → 바로 녹음 시작
+                .onOpenURL { model.openURL($0) }
         }
         .onChange(of: scenePhase) { _, phase in
             model.scenePhaseChanged(phase)

@@ -33,6 +33,9 @@ final class WatchModel: ObservableObject {
     @Published private(set) var lookup: WatchLookup?
 
     private var pingTimer: Timer?
+    /// 화면에 올라와 있는지 (빠른 실행 녹음은 화면이 활성일 때 시작한다)
+    private var sceneActive = false
+    private var quickStartObserver: NSObjectProtocol?
     private var nextLookupID = 0
     private var lookupTimeout: Timer?
 
@@ -46,6 +49,11 @@ final class WatchModel: ObservableObject {
     init() {
         eventLog = defaults.stringArray(forKey: Key.eventLog) ?? []
         showTranslation = defaults.bool(forKey: Key.translateMode)
+        // 제어 센터 버튼이 앱 안에서 실행되면 알림으로 알려 준다
+        quickStartObserver = NotificationCenter.default.addObserver(forName: QuickStart.notification, object: nil,
+                                                                    queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.consumeQuickStart() }
+        }
         connectivity.onMessage = { [weak self] message in self?.handle(message) }
         connectivity.onReachabilityChange = { [weak self] reachable in
             guard let self else { return }
@@ -96,11 +104,15 @@ final class WatchModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            sceneActive = true
             log("화면 활성")
             resumeIfNeeded(reason: "화면 활성화 후")
+            consumeQuickStart()
         case .inactive:
+            sceneActive = false
             log("화면 비활성(어두워짐)")
         case .background:
+            sceneActive = false
             log("백그라운드 전환")
         @unknown default:
             break
@@ -132,6 +144,24 @@ final class WatchModel: ObservableObject {
     }
 
     // MARK: - 녹음 제어
+
+    // MARK: - 빠른 실행 (컴플리케이션·제어 센터 버튼)
+
+    /// 컴플리케이션을 눌러 `listenclear://record`로 열렸을 때
+    func openURL(_ url: URL) {
+        guard QuickStart.matches(url) else { return }
+        QuickStart.pending = true
+        consumeQuickStart()
+    }
+
+    /// 빠른 실행 요청이 있으면 화면이 활성일 때 녹음을 시작한다 (이미 녹음 중이면 그대로 둔다)
+    private func consumeQuickStart() {
+        guard QuickStart.pending, sceneActive else { return }
+        QuickStart.pending = false
+        guard !isRecording else { return }
+        log("빠른 실행으로 녹음 시작")
+        start()
+    }
 
     func toggleRecording() {
         isRecording ? stop() : start()
