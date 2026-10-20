@@ -53,8 +53,25 @@ CLAUDE_KEYCHAIN_SERVICE="listenclear.anthropic"
 step()  { printf "\n\033[1;34m▶ %s\033[0m\n" "$*"; }
 ok()    { printf "  \033[32m✓\033[0m %s\n" "$*"; }
 warn()  { printf "  \033[33m!\033[0m %s\n" "$*"; }
+# 서명 오류는 사람이 Xcode에서 해야 하는 일이므로, 로그에서 찾아 한국어로 안내한다
+explain_signing() {
+  [ -s "$LOG" ] || return 0
+  if grep -q "No Accounts" "$LOG"; then
+    printf "\n\033[1;33m원인: Xcode에 Apple ID가 로그인되어 있지 않습니다.\033[0m\n"
+    echo "  새로 추가된 부분(번들 ID)은 서명 파일을 새로 받아야 하는데, 이때 Xcode의 Apple ID 로그인이 필요합니다."
+    echo "  해결: Xcode 실행 → 메뉴 Xcode > Settings… (⌘,) → Accounts 탭"
+    echo "        · 목록이 비어 있으면 왼쪽 아래 + → Apple ID → 로그인"
+    echo "        · Apple ID가 보이는데 ‘로그인 필요’ 표시가 있으면 선택 후 다시 로그인"
+    echo "  로그인 후 같은 명령을 다시 실행해 주세요. (7일 만료 자동 재설치에도 이 로그인이 필요합니다)"
+  elif grep -qi "maximum App ID limit\|App ID limit" "$LOG"; then
+    printf "\n\033[1;33m원인: 무료 계정의 App ID 등록 한도(7일에 10개)를 넘었습니다.\033[0m\n"
+    echo "  가장 오래된 등록이 7일을 지나면 다시 만들 수 있습니다. 그때 같은 명령을 다시 실행해 주세요."
+  fi
+}
+
 fail()  {
   printf "\n\033[1;31m✗ %s\033[0m\n" "$*"
+  explain_signing
   if [ -s "$LOG" ]; then
     printf "\n--- 로그 마지막 40줄 (%s) ---\n" "$LOG"
     tail -n 40 "$LOG"
