@@ -53,6 +53,7 @@
 - 원인: iOS 26은 앱이 영어 모델을 먼저 예약(`AssetInventory.reserve`)해야 하는데 예약 없이 확인함
 - 수정: 시작 시 언어 예약 + 모델 내려받기 안내 + 한국어 오류 문구, Apple 실패 시 Deepgram으로 자동 전환 (코드 완료, 실기기 확인 대기)
 - 확인할 것: 엔진 ‘Apple’로 녹음 시 받아쓰는지 / ‘Deepgram’으로 돌려 평소처럼 되는지
+- 후속(2026-10-20): 예약을 넣은 뒤에도 Apple을 고르면 곧바로 ‘Deepgram 엔진으로 전환했습니다’만 표시(원인 문구가 덮여 보이지 않음). 추정 원인: iPhone SE가 SpeechTranscriber 기기 요건 미달 → `isAvailable`이 false면 DictationTranscriber 사용, 전환 안내에 원인을 함께 표시 (코드 완료, 확인 대기)
 
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)

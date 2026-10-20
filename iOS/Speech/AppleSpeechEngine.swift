@@ -2,7 +2,8 @@ import AVFoundation
 import Speech
 import ListenCore
 
-/// Apple 온디바이스 인식 (iOS 26 SpeechAnalyzer + SpeechTranscriber, TRD 5.2).
+/// Apple 온디바이스 인식 (iOS 26 SpeechAnalyzer, TRD 5.2).
+/// 기기가 지원하면 SpeechTranscriber, 아니면 DictationTranscriber(구형 기기용)를 쓴다.
 /// 결과 텍스트의 audioTimeRange 속성으로 단어 시간을 얻는다.
 final class AppleSpeechEngine: TranscriptionEngine {
     let kind: EngineKind = .apple
@@ -27,22 +28,66 @@ final class AppleSpeechEngine: TranscriptionEngine {
             throw EngineError.failed("음성 인식 권한이 필요합니다. 설정 > 개인정보 보호 > 음성 인식에서 허용해 주세요.")
         }
 
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else {
-            throw EngineError.unsupported("이 iPhone에서는 Apple 영어 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
+        // 최신 SpeechTranscriber는 기기 성능 요건이 있다(Apple: 구형 기기는 DictationTranscriber 사용 권장).
+        // 사용자 iPhone SE에서 "not subscribed to transcription.en" 오류가 계속 나 이 요건 때문으로 추정한다(2026-10-20).
+        let english = Locale(identifier: "en-US")
+        let module: any SpeechModule
+        let locale: Locale
+        let results: () -> Task<Void, Never>
+        if SpeechTranscriber.isAvailable {
+            guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: english) else {
+                throw EngineError.unsupported("이 iPhone에서는 Apple 영어 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
+            }
+            let transcriber = SpeechTranscriber(
+                locale: supported,
+                transcriptionOptions: [],
+                reportingOptions: [.volatileResults],
+                attributeOptions: [.audioTimeRange]
+            )
+            module = transcriber
+            locale = supported
+            results = { [weak self] in
+                Task { [weak self] in
+                    do {
+                        for try await result in transcriber.results {
+                            self?.handle(text: result.text, isFinal: result.isFinal, range: result.range)
+                        }
+                    } catch {
+                        self?.onEvent?(.error("Apple 인식 오류: \(error.localizedDescription)"))
+                    }
+                }
+            }
+        } else {
+            guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: english) else {
+                throw EngineError.unsupported("이 iPhone에서는 Apple 영어 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
+            }
+            let transcriber = DictationTranscriber(
+                locale: supported,
+                contentHints: [],
+                transcriptionOptions: [.punctuation],
+                reportingOptions: [.volatileResults],
+                attributeOptions: [.audioTimeRange]
+            )
+            module = transcriber
+            locale = supported
+            results = { [weak self] in
+                Task { [weak self] in
+                    do {
+                        for try await result in transcriber.results {
+                            self?.handle(text: result.text, isFinal: result.isFinal, range: result.range)
+                        }
+                    } catch {
+                        self?.onEvent?(.error("Apple 인식 오류: \(error.localizedDescription)"))
+                    }
+                }
+            }
         }
-        let transcriber = SpeechTranscriber(
-            locale: locale,
-            transcriptionOptions: [],
-            reportingOptions: [.volatileResults],
-            attributeOptions: [.audioTimeRange]
-        )
+
         do {
-            // iOS 26: 앱이 쓸 언어를 먼저 예약해야 모델 상태를 확인·사용할 수 있다.
-            // 예약하지 않으면 "not subscribed to transcription.en" 오류가 난다 (2026-10-20 실측).
-            // iOS가 오래 쓰지 않은 예약을 풀 수 있으므로 시작할 때마다 확인한다.
+            // 앱이 쓸 언어를 예약한다. iOS가 오래 쓰지 않은 예약을 풀 수 있으므로 시작할 때마다 확인한다.
             try await Self.reserve(locale)
             // 영어 인식 모델이 없으면 내려받는다 (최초 1회)
-            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
                 onStatus?("Apple 영어 인식 모델을 내려받는 중입니다 (처음 한 번)…")
                 try await request.downloadAndInstall()
             }
@@ -50,9 +95,9 @@ final class AppleSpeechEngine: TranscriptionEngine {
             throw EngineError.failed("Apple 인식 모델을 준비하지 못했습니다. 인터넷 연결을 확인하거나 Deepgram으로 바꿔 주세요. (\(error.localizedDescription))")
         }
 
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let analyzer = SpeechAnalyzer(modules: [module])
         self.analyzer = analyzer
-        if let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) {
+        if let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) {
             analyzerFormat = format
             if format != PCMChunker.targetFormat {
                 converter = AVAudioConverter(from: PCMChunker.targetFormat, to: format)
@@ -62,15 +107,7 @@ final class AppleSpeechEngine: TranscriptionEngine {
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
         inputContinuation = continuation
 
-        resultsTask = Task { [weak self] in
-            do {
-                for try await result in transcriber.results {
-                    self?.handle(text: result.text, isFinal: result.isFinal, range: result.range)
-                }
-            } catch {
-                self?.onEvent?(.error("Apple 인식 오류: \(error.localizedDescription)"))
-            }
-        }
+        resultsTask = results()
         try await analyzer.start(inputSequence: stream)
     }
 

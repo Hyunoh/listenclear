@@ -37,11 +37,15 @@ final class EngineRouter {
         do {
             try await startEngine(kind, timelineOffset: timelineOffset)
         } catch {
-            onNotice?(error.localizedDescription)
-            guard allowFallback, let other = fallback(for: kind) else { return }
+            let reason = error.localizedDescription
+            guard allowFallback, let other = fallback(for: kind) else {
+                onNotice?(reason)
+                return
+            }
             do {
                 try await startEngine(other, timelineOffset: timelineOffset)
-                onNotice?(other == .apple ? "Apple 온디바이스 엔진으로 전환했습니다." : "Deepgram 엔진으로 전환했습니다.")
+                // 원인이 다음 안내에 덮여 보이지 않던 문제(2026-10-20) → 원인과 전환을 한 문장으로 알린다
+                onNotice?("\(kind.label) 엔진을 시작하지 못해 \(other.label) 엔진으로 전환했습니다. (원인: \(reason))")
             } catch {
                 onNotice?("인식 엔진을 시작하지 못했습니다: \(error.localizedDescription)")
             }
