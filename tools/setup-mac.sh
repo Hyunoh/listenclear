@@ -16,6 +16,7 @@
 #   ./tools/setup-mac.sh --reset-claude # Anthropic(AI 풀이) API 키 다시 입력
 #   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
 #   ./tools/setup-mac.sh --watch-only  # Apple Watch 앱만 다시 빌드·설치
+#   ./tools/setup-mac.sh --renew       # 이 앱의 옛 서명 파일을 지우고 새 7일 서명으로 설치 (무료 계정 만료 연장)
 #
 # 자동 재설치(tools/auto-reinstall)는 LC_NONINTERACTIVE=1 로 실행한다: 아무것도 묻지 않고,
 # 끝난 뒤 iPhone에서 앱을 열지 않는다.
@@ -33,7 +34,7 @@ LOG="$BUILD_DIR/setup.log"
 mkdir -p "$BUILD_DIR"
 : > "$LOG"
 
-SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; RESET_CLAUDE=0; BUILD_ONLY=0; WATCH_ONLY=0
+SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; RESET_CLAUDE=0; BUILD_ONLY=0; WATCH_ONLY=0; RENEW=0
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
@@ -42,6 +43,7 @@ for arg in "$@"; do
     --reset-claude) RESET_CLAUDE=1 ;;
     --build-only) BUILD_ONLY=1 ;;
     --watch-only) WATCH_ONLY=1; SKIP_TESTS=1 ;;
+    --renew) RENEW=1 ;;
     *) echo "알 수 없는 옵션: $arg"; exit 2 ;;
   esac
 done
@@ -267,8 +269,39 @@ if [ "$BUILD_ONLY" = 0 ]; then
   fi
 fi
 
+# 서명 파일의 만료 시각(초). 읽지 못하면 실패.
+profile_expiry() {
+  local exp
+  exp="$(/usr/bin/security cms -D -i "$1" 2>/dev/null | /usr/bin/plutil -extract ExpirationDate raw -o - - 2>/dev/null)" || return 1
+  date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$exp" +%s
+}
+
+# 무료 계정 만료 연장: Xcode는 Mac에 저장된 서명 파일이 아직 유효하면 그대로 다시 쓰므로
+# 다시 설치해도 만료일이 늘지 않는다(2026-10-22 확인). 이 앱의 서명 파일만 지워 새 7일 서명을 받게 한다.
+renew_profiles() {
+  local removed=0 dir f appid
+  for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+    [ -d "$dir" ] || continue
+    for f in "$dir"/*.mobileprovision "$dir"/*.provisionprofile; do
+      [ -f "$f" ] || continue
+      appid="$(/usr/bin/security cms -D -i "$f" 2>/dev/null \
+               | /usr/bin/plutil -extract Entitlements.application-identifier raw -o - - 2>/dev/null)" || continue
+      # 형식: 팀ID.번들ID (iPhone 앱, Watch 앱 .watchkitapp, 위젯 .watchkitapp.widgets)
+      case "$appid" in
+        *".$BUNDLE_ID"|*".$BUNDLE_ID."*) rm -f "$f" && removed=$((removed + 1)) ;;
+      esac
+    done
+  done
+  echo "$removed"
+}
+
+OLD_EXPIRY="$(profile_expiry "$BUILD_DIR/installed-iphone.mobileprovision" 2>/dev/null || echo 0)"
+
 # ────────────────────────────────────────────────
 step "6/6 빌드·설치"
+if [ "$RENEW" = 1 ]; then
+  ok "옛 서명 파일 $(renew_profiles)개를 지웠습니다 (새 7일 서명을 받습니다)"
+fi
 XB=(xcodebuild -project ListenClear.xcodeproj -configuration Debug -derivedDataPath "$BUILD_DIR/DerivedData"
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration)
 
@@ -298,6 +331,12 @@ run xcrun devicectl device install app --device "$IPHONE_ID" "$APP" \
 ok "iPhone에 설치"
 # 자동 재설치가 만료일을 판단할 수 있도록 실제로 설치한 앱의 서명 정보를 남긴다
 cp "$APP/embedded.mobileprovision" "$BUILD_DIR/installed-iphone.mobileprovision" 2>/dev/null || true
+if NEW_EXPIRY="$(profile_expiry "$BUILD_DIR/installed-iphone.mobileprovision")"; then
+  ok "다음 만료: $(date -r "$NEW_EXPIRY" '+%m월 %d일 %H:%M')"
+  if [ "$RENEW" = 1 ] && [ "$NEW_EXPIRY" -le "$OLD_EXPIRY" ]; then
+    warn "만료일이 늘지 않았습니다. Xcode > Settings > Accounts 에서 Apple ID 로그인 상태를 확인해 주세요."
+  fi
+fi
 fi
 
 if [ "$WATCH_ONLY" = 1 ] && [ -z "$WATCH_ID" ]; then
@@ -344,7 +383,8 @@ cat <<EOF
   • 앱이 열리지 않으면: 설정 > 일반 > VPN 및 기기 관리 > 내 Apple ID > 신뢰
   • 마이크·음성 인식 권한 요청이 나오면 '허용'
 
-무료 계정은 7일 후 앱이 만료됩니다. 그때 이 스크립트를 다시 실행하면 데이터를 유지한 채 재설치됩니다.
+무료 계정은 7일 후 앱이 만료됩니다. 그때 ./tools/setup-mac.sh --skip-tests --renew 로 다시 설치하면 데이터를 유지한 채 7일이 늘어납니다.
+(앱을 iPhone에서 지우지 마세요. 만료되어 열리지 않아도 위에 다시 설치하면 기록·노트가 그대로 남습니다.)
 자동으로 하려면 한 번만: ./tools/auto-reinstall/install-agent.sh  (Mac이 6시간마다 확인해 만료 2일 전부터 재설치)
 로그: $LOG
 ────────────────────────────────────────

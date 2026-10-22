@@ -75,7 +75,8 @@ else
   [ -z "$MODE" ] && { log "만료까지 $((LEFT / 86400))일 $(((LEFT % 86400) / 3600))시간 남음 — 할 일 없음"; exit 0; }
 fi
 
-ARGS=(--skip-tests)
+# --renew: 옛 서명 파일을 지워 새 7일 서명을 받는다 (그대로 두면 Xcode가 옛 서명을 다시 써 만료일이 늘지 않음)
+ARGS=(--skip-tests --renew)
 [ "$MODE" = "watch" ] && ARGS+=(--watch-only)
 log "재설치 시작: setup-mac.sh ${ARGS[*]}"
 if LC_NONINTERACTIVE=1 "$ROOT/tools/setup-mac.sh" "${ARGS[@]}" < /dev/null >> "$LOG" 2>&1; then

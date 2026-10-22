@@ -431,7 +431,8 @@ final class SegmentPolicy {
 - `setup-mac.sh`가 설치에 성공하면 실제 설치한 앱의 서명 정보를 `build/installed-iphone.mobileprovision`, `build/installed-watch.mobileprovision`으로 남긴다. `LC_NONINTERACTIVE=1`이면 아무것도 묻지 않고(키는 Mac 키체인 값만 사용) 끝난 뒤 앱을 실행하지 않는다. 키 입력을 Enter로 건너뛰면 `build/.no-key-<서비스>`로 기억해 다시 묻지 않는다(`--reset-…`으로 다시 물음).
 - `reinstall.sh`: 설치 기록(없으면 마지막 빌드 결과물)의 만료일을 `security cms -D` + `plutil`로 읽는다.
   - 유효기간 > 8일 → 유료 계정 → `uninstall-agent.sh`로 스스로 해제, Mac 알림.
-  - iPhone 앱 남은 기간 ≤ 2일 → `setup-mac.sh --skip-tests`, Watch만 ≤ 2일 → `--watch-only`.
+  - iPhone 앱 남은 기간 ≤ 2일 → `setup-mac.sh --skip-tests --renew`, Watch만 ≤ 2일 → `--watch-only` 추가.
+  - `--renew`(2026-10-22): Xcode는 Mac에 저장된 서명 파일이 아직 유효하면 그대로 다시 써서 재설치해도 만료일이 늘지 않았다. 빌드 전에 `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, `~/Library/MobileDevice/Provisioning Profiles`에서 `Entitlements.application-identifier`가 이 앱 번들 ID(iPhone·Watch·위젯)인 파일만 지워 새 7일 서명을 받는다. 설치 뒤 새 만료일을 표시하고, 늘지 않았으면 Apple ID 로그인 확인을 안내한다.
   - 그 밖에는 할 일 없음. 결과는 `build/auto-reinstall.log`와 `osascript` 알림. 실패해도 다음 주기에 다시 시도(만료 전 2일 동안 약 8번 기회). 잠금 디렉터리로 중복 실행 방지. `--force`로 즉시 재설치.
 - `install-agent.sh`: `~/Library/LaunchAgents/com.listenclear.reinstall.plist` 등록(`StartInterval` 6시간, `RunAtLoad`, PATH 지정) 후 `launchctl bootstrap gui/<uid>`. `uninstall-agent.sh`로 해제.
 - 조건: 그 시각에 Mac이 켜져 있고 로그인 상태(잠자기 중이면 깨어난 뒤 실행), iPhone·Watch가 같은 Wi-Fi. 기기 잠김 등으로 실패하면 다음 주기에 다시 시도한다.

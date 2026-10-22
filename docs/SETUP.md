@@ -73,6 +73,14 @@ Mac이 토큰을 키체인에 기억하므로, 이후 `git pull` 때는 다시 �
 
 이 저장소 폴더에서 Mac용 Claude Code(터미널의 `claude`)를 실행하면, Claude가 Mac에서 직접 스크립트를 실행합니다. 빌드 오류가 나면 코드를 고치고 다시 설치하는 과정까지 반복할 수 있습니다. 작업 지침은 저장소의 `CLAUDE.md`에 들어 있습니다.
 
+### 무료 계정 7일 만료: 직접 다시 설치하기
+```
+cd ~/listenclear && git pull && ./tools/setup-mac.sh --skip-tests --renew
+```
+- `--renew`가 있어야 만료일이 7일 늘어납니다. 없으면 Xcode가 Mac에 남아 있는 옛 서명을 다시 써서 만료일이 그대로입니다.
+- 끝나면 ‘다음 만료: ○월 ○일’이 표시됩니다.
+- **앱을 iPhone에서 지우지 마세요.** 만료되어 열리지 않아도 위에 다시 설치하면 기록·노트가 그대로 남습니다.
+
 ### 무료 계정 7일 만료 대비: 자동 재설치 켜기 (한 번만)
 ```
 ./tools/auto-reinstall/install-agent.sh
