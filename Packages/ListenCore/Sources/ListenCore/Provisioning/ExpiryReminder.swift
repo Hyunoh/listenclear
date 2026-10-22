@@ -28,7 +28,7 @@ public struct ExpiryReminder: Equatable, Sendable {
                 fireDate: fire,
                 title: "ListenClear 설치가 \(offset.label) 뒤 만료됩니다",
                 body: "Mac 자동 재설치를 켜 두었다면 Mac이 알아서 다시 설치합니다(Mac 켜 둠, 같은 Wi-Fi). "
-                    + "켜지 않았다면 Mac에서 ./tools/setup-mac.sh --skip-tests 를 실행해 주세요. 노트·기록은 유지됩니다."
+                    + "켜지 않았다면 Mac에서 ./tools/setup-mac.sh --skip-tests --renew 를 실행해 주세요. 노트·기록을 유지한 채 7일 연장됩니다."
             )
         }
     }

@@ -13,7 +13,7 @@ struct ExpiryBanner: View {
             let urgent = remaining < 24 * 3600
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "clock.badge.exclamationmark")
-                Text("무료 계정 · 설치 만료까지 **\(info.remainingText())**. 만료 전에 Mac에서 `./tools/setup-mac.sh --skip-tests`를 실행하면 기록을 유지한 채 다시 설치됩니다.")
+                Text("무료 계정 · 설치 만료까지 **\(info.remainingText())**. 만료 전에 Mac에서 `./tools/setup-mac.sh --skip-tests --renew`를 실행하면 기록을 유지한 채 7일 연장됩니다.")
             }
             .font(.footnote)
             .padding(10)
