@@ -61,6 +61,7 @@
 - 2026-10-22 `--renew` 실행 → 서명 파일 3개 삭제 후 `No Accounts`로 빌드 실패. Xcode 설정 화면에는 Apple 계정(로그인됨)이 보이는데 터미널 xcodebuild만 계정을 못 씀. 안내: Xcode에서 ListenClear.xcodeproj 열고 iPhone 선택 후 Product > Build로 새 서명 받은 뒤 `setup-mac.sh --skip-tests`. 스크립트 수정: `--renew`는 서명 파일을 옮겨 두었다가 `No Accounts`면 되돌림. **자동 재설치는 터미널 빌드가 계정을 쓸 수 있어야 하므로, 이 문제가 계속되면 자동 연장이 안 됨** → 재로그인 후 다시 확인 필요
 - 2026-10-22 해결: Xcode에서 Product > Build로 새 서명을 받은 뒤 `setup-mac.sh --skip-tests` 설치 → 새 만료 **10월 28일(수) 17:14** (7일 연장 확인). 앱 배너·만료 알림 문구를 `--renew` 안내로 수정
 - 남은 확인: Xcode Apple Accounts 재로그인 후 터미널 `--renew`가 성공하는지(성공해야 자동 재설치가 만료를 연장함, 다음 자동 재설치 시점 약 10/26). 안 되면 10/27 알림 때 Xcode 빌드 → 설치
+- 2026-10-22 마지막 설치는 `--renew` 없이 실행 → 터미널 빌드가 Apple 계정을 쓸 수 있는지(자동 연장 가능 여부)는 아직 모름. 사용자에게 Xcode 계정 재로그인 후 `--renew` 시험 요청
 - 2026-10-22 사용자가 자동 재설치를 다시 켬(`install-agent.sh`, 이후 재설치는 `--renew` 사용). 만료 10/28 17:14 기준 약 10/26 17시부터 재설치 시도 → `build/auto-reinstall.log`·Mac 알림으로 성공 여부와 새 만료일 확인 필요
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (`--renew` 적용 후 다음 주기에 다시 확인)
 
