@@ -58,6 +58,7 @@
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)
 - 2026-10-22: 10/20에 여러 번 다시 설치했는데도 만료 1시간 전 알림 → Xcode가 옛 서명 파일(10/16 생성)을 다시 써서 만료일이 늘지 않은 것으로 추정. `setup-mac.sh --renew`(이 앱 서명 파일 삭제 후 설치) 추가, 자동 재설치도 `--renew` 사용. 확인할 것: `--renew` 설치 후 ‘다음 만료’가 7일 뒤인지, `build/auto-reinstall.log`에 10/21~22 기록이 있는지
+- 2026-10-22 `--renew` 실행 → 서명 파일 3개 삭제 후 `No Accounts`로 빌드 실패. Xcode 설정 화면에는 Apple 계정(로그인됨)이 보이는데 터미널 xcodebuild만 계정을 못 씀. 안내: Xcode에서 ListenClear.xcodeproj 열고 iPhone 선택 후 Product > Build로 새 서명 받은 뒤 `setup-mac.sh --skip-tests`. 스크립트 수정: `--renew`는 서명 파일을 옮겨 두었다가 `No Accounts`면 되돌림. **자동 재설치는 터미널 빌드가 계정을 쓸 수 있어야 하므로, 이 문제가 계속되면 자동 연장이 안 됨** → 재로그인 후 다시 확인 필요
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (`--renew` 적용 후 다음 주기에 다시 확인)
 
 ## 남은 작업 (다음 순서 후보)

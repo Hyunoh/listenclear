@@ -59,16 +59,29 @@ warn()  { printf "  \033[33m!\033[0m %s\n" "$*"; }
 explain_signing() {
   [ -s "$LOG" ] || return 0
   if grep -q "No Accounts" "$LOG"; then
-    printf "\n\033[1;33m원인: Xcode에 Apple ID가 로그인되어 있지 않습니다.\033[0m\n"
-    echo "  새로 추가된 부분(번들 ID)은 서명 파일을 새로 받아야 하는데, 이때 Xcode의 Apple ID 로그인이 필요합니다."
-    echo "  해결: Xcode 실행 → 메뉴 Xcode > Settings… (⌘,) → Accounts 탭"
-    echo "        · 목록이 비어 있으면 왼쪽 아래 + → Apple ID → 로그인"
-    echo "        · Apple ID가 보이는데 ‘로그인 필요’ 표시가 있으면 선택 후 다시 로그인"
-    echo "  로그인 후 같은 명령을 다시 실행해 주세요. (7일 만료 자동 재설치에도 이 로그인이 필요합니다)"
+    restore_profiles
+    printf "\n\033[1;33m원인: 터미널 빌드(xcodebuild)가 Xcode의 Apple ID를 쓰지 못했습니다.\033[0m\n"
+    echo "  서명 파일을 새로 받으려면 Apple ID가 필요합니다. Xcode 화면에는 로그인되어 있어도 터미널 빌드에서는"
+    echo "  ‘계정 없음’으로 나오는 경우가 있습니다(Apple 쪽 문제로 보고됨)."
+    echo "  해결 1 (확실한 방법): Xcode에서 한 번 빌드해 서명 파일을 받은 뒤 이 명령을 --renew 없이 다시 실행"
+    echo "        open ListenClear.xcodeproj → 위쪽 기기 선택에서 iPhone 선택 → 메뉴 Product > Build (⌘B)"
+    echo "  해결 2: Xcode > Settings… (⌘,) > Apple Accounts 에서 계정을 선택해 로그아웃했다가 다시 로그인"
   elif grep -qi "maximum App ID limit\|App ID limit" "$LOG"; then
     printf "\n\033[1;33m원인: 무료 계정의 App ID 등록 한도(7일에 10개)를 넘었습니다.\033[0m\n"
     echo "  가장 오래된 등록이 7일을 지나면 다시 만들 수 있습니다. 그때 같은 명령을 다시 실행해 주세요."
   fi
+}
+
+# --renew로 옮겨 둔 서명 파일을 되돌린다 (새 서명을 받지 못했을 때 다음 빌드가 옛 서명이라도 쓰도록)
+restore_profiles() {
+  local manifest="$BUILD_DIR/profile-backup/manifest" src backup restored=0
+  [ -f "$manifest" ] || return 0
+  while IFS=$'\t' read -r src backup; do
+    if [ -f "$backup" ] && [ ! -e "$src" ]; then mv "$backup" "$src" && restored=$((restored + 1)); fi
+  done < "$manifest"
+  rm -f "$manifest"
+  [ "$restored" -gt 0 ] && echo "  (옮겨 두었던 옛 서명 파일 ${restored}개를 되돌렸습니다)"
+  return 0
 }
 
 fail()  {
@@ -279,7 +292,9 @@ profile_expiry() {
 # 무료 계정 만료 연장: Xcode는 Mac에 저장된 서명 파일이 아직 유효하면 그대로 다시 쓰므로
 # 다시 설치해도 만료일이 늘지 않는다(2026-10-22 확인). 이 앱의 서명 파일만 지워 새 7일 서명을 받게 한다.
 renew_profiles() {
-  local removed=0 dir f appid
+  local removed=0 dir f appid backup_dir="$BUILD_DIR/profile-backup"
+  # 지우지 않고 build/profile-backup 으로 옮긴다. 새 서명을 받지 못하면 restore_profiles 가 되돌린다.
+  rm -rf "$backup_dir"; mkdir -p "$backup_dir"
   for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
     [ -d "$dir" ] || continue
     for f in "$dir"/*.mobileprovision "$dir"/*.provisionprofile; do
@@ -288,7 +303,11 @@ renew_profiles() {
                | /usr/bin/plutil -extract Entitlements.application-identifier raw -o - - 2>/dev/null)" || continue
       # 형식: 팀ID.번들ID (iPhone 앱, Watch 앱 .watchkitapp, 위젯 .watchkitapp.widgets)
       case "$appid" in
-        *".$BUNDLE_ID"|*".$BUNDLE_ID."*) rm -f "$f" && removed=$((removed + 1)) ;;
+        *".$BUNDLE_ID"|*".$BUNDLE_ID."*)
+          if mv "$f" "$backup_dir/$removed-$(basename "$f")"; then
+            printf '%s\t%s\n' "$f" "$backup_dir/$removed-$(basename "$f")" >> "$backup_dir/manifest"
+            removed=$((removed + 1))
+          fi ;;
       esac
     done
   done
@@ -300,7 +319,7 @@ OLD_EXPIRY="$(profile_expiry "$BUILD_DIR/installed-iphone.mobileprovision" 2>/de
 # ────────────────────────────────────────────────
 step "6/6 빌드·설치"
 if [ "$RENEW" = 1 ]; then
-  ok "옛 서명 파일 $(renew_profiles)개를 지웠습니다 (새 7일 서명을 받습니다)"
+  ok "옛 서명 파일 $(renew_profiles)개를 옮겨 두었습니다 (새 7일 서명을 받습니다)"
 fi
 XB=(xcodebuild -project ListenClear.xcodeproj -configuration Debug -derivedDataPath "$BUILD_DIR/DerivedData"
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration)
@@ -308,6 +327,7 @@ XB=(xcodebuild -project ListenClear.xcodeproj -configuration Debug -derivedDataP
 if [ "$BUILD_ONLY" = 1 ]; then
   run "${XB[@]}" -scheme ListenClear -destination 'generic/platform=iOS' build \
     || fail "빌드에 실패했습니다."
+  rm -rf "$BUILD_DIR/profile-backup"
   ok "빌드 완료 (설치 생략)"
   exit 0
 fi
@@ -325,6 +345,7 @@ run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" bui
 APP="$BUILD_DIR/DerivedData/Build/Products/Debug-iphoneos/ListenClear.app"
 [ -d "$APP" ] || fail "빌드 결과물을 찾지 못했습니다: $APP"
 ok "iPhone 앱 빌드 완료"
+rm -rf "$BUILD_DIR/profile-backup"   # 새 서명을 받았으므로 옮겨 둔 옛 서명은 필요 없다
 
 run xcrun devicectl device install app --device "$IPHONE_ID" "$APP" \
   || fail "iPhone 설치에 실패했습니다. iPhone 잠금을 풀고 다시 실행해 주세요."
