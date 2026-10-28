@@ -95,6 +95,10 @@ cd ~/listenclear && git pull && ./tools/setup-mac.sh --skip-tests --renew
 - 설치: `./tools/setup-mac.sh --skip-tests` → iPhone·Watch가 여러 대면 번호로 고르라고 묻습니다(a = 모두). 묻지 않고 모두: `--all`
 - 설치 후 아내 iPhone: 설정 > 일반 > VPN 및 기기 관리 > 개발자 앱(본인 Apple ID) > **신뢰**
 - 7일 만료는 두 분 기기가 같습니다. 자동 재설치는 그 시각 Mac 근처(같은 Wi-Fi)에 있는 기기 모두에 다시 설치합니다.
+- **아내 Watch(Series 5)는 2.4GHz Wi-Fi만** 씁니다. 학교 기숙사 Wi-Fi는 5GHz 전용이라 이 Wi-Fi에서는 Mac이 아내 Watch에 연결하지 못합니다(자동 재설치도 아내 Watch는 못 함). 아내 Watch 설치·재설치 순서:
+  1. 본인 iPhone 설정 > 개인용 핫스팟 > ‘다른 사람의 연결 허용’과 **‘호환성 최대화’** 켜기
+  2. Mac, 아내 iPhone, 아내 Watch(설정 > Wi-Fi)를 그 핫스팟에 연결
+  3. `./tools/setup-mac.sh --skip-tests --renew` → 기기 선택에서 `a` (터미널 빌드가 `No Accounts`면 `./tools/clear-profiles.sh` → Xcode에서 Product > Build → `./tools/setup-mac.sh --skip-tests`)
 
 ### 무료 계정 7일 만료 대비: 자동 재설치 켜기 (한 번만)
 ```
