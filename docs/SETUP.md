@@ -88,6 +88,9 @@ cd ~/listenclear && git pull && ./tools/setup-mac.sh --skip-tests --renew
   1. iPhone을 USB로 Mac에 연결 → 잠금 해제 → ‘이 컴퓨터를 신뢰’ → 기기 암호 입력
   2. iPhone 설정 > 개인정보 보호 및 보안 > **개발자 모드** 켜기 → 재시동 → ‘켜기’ (메뉴가 없으면 Xcode의 Window > Devices and Simulators를 연 채로 다시 연결)
   3. Watch 설정 > 개인정보 보호 및 보안 > **개발자 모드** 켜기 → 재시동 (Watch는 아내 iPhone과 짝지어진 상태, 손목에 차고 잠금 해제)
+     - 이 메뉴는 Watch가 **한 번 Xcode에 연결되어 인식된 뒤에만** 나타납니다(watchOS 10.6.2에서 처음에는 없음, 2026-10-28 확인).
+     - 메뉴를 나타나게 하는 법: 아내 iPhone을 케이블로 연결(개발자 모드 켠 상태) → Watch 잠금 해제·iPhone 가까이, Wi-Fi·블루투스 켬(Mac과 같은 Wi-Fi) → Xcode **Window > Devices and Simulators**에서 아내 iPhone 선택 → Watch가 목록(또는 Paired Watches)에 나타나고 Watch에 ‘신뢰’ 창이 뜨면 신뢰 → 준비(Preparing…)가 끝날 때까지 몇 분~10분 대기 → Watch 설정에 개발자 모드가 생김
+     - 나타나지 않으면 Watch·iPhone 재시동, 케이블 다시 연결 후 Devices 창을 연 채로 다시 기다림
 - 설치: `./tools/setup-mac.sh --skip-tests` → iPhone·Watch가 여러 대면 번호로 고르라고 묻습니다(a = 모두). 묻지 않고 모두: `--all`
 - 설치 후 아내 iPhone: 설정 > 일반 > VPN 및 기기 관리 > 개발자 앱(본인 Apple ID) > **신뢰**
 - 7일 만료는 두 분 기기가 같습니다. 자동 재설치는 그 시각 Mac 근처(같은 Wi-Fi)에 있는 기기 모두에 다시 설치합니다.
