@@ -62,6 +62,7 @@
 - 2026-10-22 해결: Xcode에서 Product > Build로 새 서명을 받은 뒤 `setup-mac.sh --skip-tests` 설치 → 새 만료 **10월 28일(수) 17:14** (7일 연장 확인). 앱 배너·만료 알림 문구를 `--renew` 안내로 수정
 - 남은 확인: Xcode Apple Accounts 재로그인 후 터미널 `--renew`가 성공하는지(성공해야 자동 재설치가 만료를 연장함, 다음 자동 재설치 시점 약 10/26). 안 되면 10/27 알림 때 Xcode 빌드 → 설치
 - 2026-10-28 **재설치 성공: 다음 만료 11월 3일 21:16** (clear-profiles → Xcode ⌘B → setup-mac, 빌드 기록 삭제 후)
+- 2026-10-28 블루투스를 꺼도 시간 초과 지속, Watch는 Mac과 같은 Wi-Fi 이름(✓). 네트워크는 학교가 설치한 기숙사 공유기, 본인 기기는 같은 환경에서 성공 → 아내 Watch만의 차이로 **Series 5 = 2.4GHz 전용**(Mac은 5GHz 가능성) 추정. 안내: Mac 채널 대역 확인 → 2.4GHz 이름 또는 본인 iPhone 핫스팟(호환성 최대화), Mac 재시동 후 재시도, 안 되면 아내 iPhone 앱만 먼저
 - 2026-10-28 Watch에서 ‘신뢰’ 후 아내 Watch(‘신은지의 Apple Watch’, Series 5)가 Xcode 목록에 나타남. 오류: `A connection to this device could not be established. Operation timed out` + ‘unlocked and associated with the same local area network as this Mac’ → Mac·Watch 직접 Wi-Fi 연결 문제. 안내: Watch 잠금 해제·화면 유지, 세 기기 같은 Wi-Fi(집), Watch가 실제 Wi-Fi 사용하도록 아내 iPhone 블루투스 잠시 끄기
 - 2026-10-28 아내 iPhone ‘ej’(iPhone 12 Pro, iOS 26.6.2)는 Xcode에 connected. 아내 Watch는 재시동·재연결 후에도 `devicectl list devices`에 아예 나타나지 않음. 참고: Apple 포럼 ‘Xcode 26.4 refuses to pair with my Series 4 iWatch’(watchOS 10.6.2) — 세 기기 같은 Wi-Fi(Bonjour), iPhone·Watch·Mac·공유기 재시동, 계정 재로그인으로 해결 사례. Mac이 `dhcp-10-9-…` 큰 네트워크로 보여 집 Wi-Fi에서 재시도 안내. 안 되면 Watch 재짝짓기 검토 또는 아내 iPhone 앱만 먼저 설치
 - 2026-10-28 아내 Watch(watchOS 10.6.2) 설정에 개발자 모드 메뉴 없음 → Xcode Devices and Simulators에서 아내 iPhone을 통해 Watch를 인식시키면 생긴다고 안내 (SETUP 보완). 결과 대기
