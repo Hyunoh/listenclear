@@ -89,8 +89,15 @@ fail()  {
   printf "\n\033[1;31m✗ %s\033[0m\n" "$*"
   explain_signing
   if [ -s "$LOG" ]; then
-    printf "\n--- 로그 마지막 40줄 (%s) ---\n" "$LOG"
-    tail -n 40 "$LOG"
+    # 빌드 로그는 여러 작업이 섞여 끝부분에 원인이 없을 때가 많으므로 오류 줄을 먼저 모아 보여 준다 (2026-10-28)
+    local errors
+    errors="$(grep -E "error:|\*\* BUILD FAILED|ERROR:|failed with" "$LOG" | grep -v "^\$ " | sort -u | head -n 20)"
+    if [ -n "$errors" ]; then
+      printf "\n--- 오류 줄 (%s) ---\n%s\n" "$LOG" "$errors"
+    else
+      printf "\n--- 로그 마지막 40줄 (%s) ---\n" "$LOG"
+      tail -n 40 "$LOG"
+    fi
     printf -- "---\n이 내용을 Claude에게 그대로 보내 주시면 수정하겠습니다.\n"
   fi
   exit 1
