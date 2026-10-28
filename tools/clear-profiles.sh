@@ -30,5 +30,8 @@ for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME
   done
 done
 
+# 터미널 빌드 기록에 옛 서명 파일 이름이 남아 있으면 없어진 파일을 찾다가 실패하므로 함께 지운다
+rm -rf "$ROOT/build/DerivedData"
+
 echo "✓ ListenClear 서명 파일 ${moved}개를 옮겼습니다."
 echo "  다음: Xcode에서 Product > Build (⌘B) → 터미널에서 ./tools/setup-mac.sh --skip-tests"

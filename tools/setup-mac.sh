@@ -326,8 +326,14 @@ OLD_EXPIRY="$(profile_expiry "$BUILD_DIR/installed-iphone.mobileprovision" 2>/de
 
 # ────────────────────────────────────────────────
 step "6/6 빌드·설치"
+# 빌드 설정 기록(어떤 서명 파일을 쓸지 포함)을 지운다. 서명 파일을 옮긴 뒤 이 기록이 남아 있으면
+# 없어진 옛 서명 파일을 찾다가 "unable to read input file …mobileprovision"으로 실패한다 (2026-10-28 실측).
+clear_build_description() { rm -rf "$BUILD_DIR/DerivedData/Build/Intermediates.noindex/XCBuildData"; }
+missing_profile_error() { grep -q "unable to read input file .*mobileprovision" "$LOG"; }
+
 if [ "$RENEW" = 1 ]; then
   ok "옛 서명 파일 $(renew_profiles)개를 옮겨 두었습니다 (새 7일 서명을 받습니다)"
+  clear_build_description
 fi
 XB=(xcodebuild -project ListenClear.xcodeproj -configuration Debug -derivedDataPath "$BUILD_DIR/DerivedData"
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration)
@@ -348,8 +354,15 @@ show_errors_since() {
 
 if [ "$WATCH_ONLY" = 0 ]; then
 echo "    iPhone용 빌드 중… (처음에는 몇 분 걸립니다)"
-run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build \
-  || fail "iPhone 앱 빌드에 실패했습니다."
+if ! run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build; then
+  # 옮겨진 옛 서명 파일을 찾다가 실패했으면 빌드 기록을 비우고 한 번 더 시도한다
+  missing_profile_error || fail "iPhone 앱 빌드에 실패했습니다."
+  warn "없어진 옛 서명 파일을 찾다가 실패했습니다. 빌드 기록을 비우고 다시 빌드합니다…"
+  rm -rf "$BUILD_DIR/DerivedData"
+  : > "$LOG"
+  run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build \
+    || fail "iPhone 앱 빌드에 실패했습니다."
+fi
 APP="$BUILD_DIR/DerivedData/Build/Products/Debug-iphoneos/ListenClear.app"
 [ -d "$APP" ] || fail "빌드 결과물을 찾지 못했습니다: $APP"
 ok "iPhone 앱 빌드 완료"
