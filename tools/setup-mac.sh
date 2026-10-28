@@ -17,6 +17,7 @@
 #   ./tools/setup-mac.sh --build-only  # 기기 설치 없이 빌드까지만
 #   ./tools/setup-mac.sh --watch-only  # Apple Watch 앱만 다시 빌드·설치
 #   ./tools/setup-mac.sh --renew       # 이 앱의 옛 서명 파일을 지우고 새 7일 서명으로 설치 (무료 계정 만료 연장)
+#   ./tools/setup-mac.sh --all         # 연결된 iPhone·Watch 모두에 설치 (본인·아내 기기). 없으면 여러 대일 때 고르라고 묻는다
 #
 # 자동 재설치(tools/auto-reinstall)는 LC_NONINTERACTIVE=1 로 실행한다: 아무것도 묻지 않고,
 # 끝난 뒤 iPhone에서 앱을 열지 않는다.
@@ -34,7 +35,7 @@ LOG="$BUILD_DIR/setup.log"
 mkdir -p "$BUILD_DIR"
 : > "$LOG"
 
-SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; RESET_CLAUDE=0; BUILD_ONLY=0; WATCH_ONLY=0; RENEW=0
+SKIP_TESTS=0; RESET_KEY=0; RESET_DEEPL=0; RESET_CLAUDE=0; BUILD_ONLY=0; WATCH_ONLY=0; RENEW=0; ALL_DEVICES=0
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
@@ -44,6 +45,7 @@ for arg in "$@"; do
     --build-only) BUILD_ONLY=1 ;;
     --watch-only) WATCH_ONLY=1; SKIP_TESTS=1 ;;
     --renew) RENEW=1 ;;
+    --all) ALL_DEVICES=1 ;;
     *) echo "알 수 없는 옵션: $arg"; exit 2 ;;
   esac
 done
@@ -268,23 +270,69 @@ fi
 # ────────────────────────────────────────────────
 step "5/6 기기 확인"
 DEVICES_JSON="$BUILD_DIR/devices.json"
-IPHONE_ID="${IPHONE_ID:-}"; WATCH_ID="${WATCH_ID:-}"; IPHONE_NAME=""; WATCH_NAME=""
+IPHONE_ID="${IPHONE_ID:-}"; WATCH_ID="${WATCH_ID:-}"
+# 설치할 기기 목록 ("udid 이름"). 본인·아내 기기처럼 여러 대면 고르거나 모두 설치한다 (2026-10-28).
+IPHONES=(); WATCHES=()
+[ -n "$IPHONE_ID" ] && IPHONES=("$IPHONE_ID iPhone")
+[ -n "$WATCH_ID" ] && WATCHES=("$WATCH_ID Apple_Watch")
+
+# 같은 종류 기기가 여러 대일 때 고르기. 결과는 CHOSEN 배열에 담는다.
+# 인자: 종류 이름, 설치 안 함 허용 여부(0/1), 기기 목록…
+choose_devices() {
+  local kind="$1" allow_none="$2"; shift 2
+  local list=("$@") n=$# i answer
+  CHOSEN=("${list[@]}")
+  [ "$n" -le 1 ] && return 0
+  # 자동 재설치·--all 은 묻지 않고 모두 설치한다
+  { [ "$NONINTERACTIVE" = 1 ] || [ "$ALL_DEVICES" = 1 ]; } && return 0
+  echo "    ${kind}이(가) ${n}대 연결되어 있습니다. 설치할 기기를 고르세요:"
+  for i in $(seq 1 "$n"); do
+    printf "      %d) %s\n" "$i" "$(echo "${list[$((i - 1))]}" | cut -d' ' -f2 | tr '_' ' ')"
+  done
+  echo "      a) 모두"
+  [ "$allow_none" = 1 ] && echo "      0) 설치 안 함"
+  read -r -p "    번호 입력 [a]: " answer
+  case "${answer:-a}" in
+    a|A) ;;
+    0) [ "$allow_none" = 1 ] && CHOSEN=() ;;
+    *)
+      if [[ "$answer" =~ ^[0-9]+$ ]] && [ "$answer" -ge 1 ] && [ "$answer" -le "$n" ]; then
+        CHOSEN=("${list[$((answer - 1))]}")
+      else
+        warn "잘못된 입력이라 모두 설치합니다."
+      fi ;;
+  esac
+}
+
 if [ "$BUILD_ONLY" = 0 ] && [ -z "$IPHONE_ID$WATCH_ID" ]; then
   run xcrun devicectl list devices --json-output "$DEVICES_JSON" || warn "기기 목록을 가져오지 못했습니다."
   if [ -f "$DEVICES_JSON" ]; then
-    PICKED="$(/usr/bin/python3 "$ROOT/tools/pick_devices.py" "$DEVICES_JSON" 2>>"$LOG" || true)"
-    read -r IPHONE_ID IPHONE_NAME WATCH_ID WATCH_NAME <<< "${PICKED:-- - - -}"
-    [ "$IPHONE_ID" = "-" ] && IPHONE_ID=""
-    [ "$WATCH_ID" = "-" ] && WATCH_ID=""
+    FOUND_I=(); FOUND_W=()
+    while read -r platform udid name _state; do
+      [ -n "$udid" ] || continue
+      case "$platform" in
+        iOS) FOUND_I+=("$udid $name") ;;
+        watchOS) FOUND_W+=("$udid $name") ;;
+      esac
+    done < <(/usr/bin/python3 "$ROOT/tools/pick_devices.py" "$DEVICES_JSON" --list 2>>"$LOG" || true)
+    if [ "${#FOUND_I[@]}" -gt 0 ]; then choose_devices "iPhone" 0 "${FOUND_I[@]}"; IPHONES=(${CHOSEN[@]+"${CHOSEN[@]}"}); fi
+    if [ "${#FOUND_W[@]}" -gt 0 ]; then choose_devices "Apple Watch" 1 "${FOUND_W[@]}"; WATCHES=(${CHOSEN[@]+"${CHOSEN[@]}"}); fi
   fi
 fi
+# 첫 기기는 예전 변수 이름으로도 쓴다 (앱 실행 등)
+[ "${#IPHONES[@]}" -gt 0 ] && IPHONE_ID="$(echo "${IPHONES[0]}" | cut -d' ' -f1)"
+[ "${#WATCHES[@]}" -gt 0 ] && WATCH_ID="$(echo "${WATCHES[0]}" | cut -d' ' -f1)"
 if [ "$BUILD_ONLY" = 0 ]; then
-  if [ -z "$IPHONE_ID" ]; then
+  if [ -z "$IPHONE_ID" ] && [ "$WATCH_ONLY" = 0 ]; then
     fail "iPhone을 찾지 못했습니다. USB로 연결하고 iPhone에서 '이 컴퓨터를 신뢰'를 누른 뒤, 설정 > 개인정보 보호 및 보안 > 개발자 모드를 켜고 다시 실행해 주세요."
   fi
-  ok "iPhone: ${IPHONE_NAME//_/ } ($IPHONE_ID)"
-  if [ -n "$WATCH_ID" ]; then
-    ok "Apple Watch: ${WATCH_NAME//_/ } ($WATCH_ID)"
+  for entry in ${IPHONES[@]+"${IPHONES[@]}"}; do
+    ok "iPhone: $(echo "$entry" | cut -d' ' -f2 | tr '_' ' ') ($(echo "$entry" | cut -d' ' -f1))"
+  done
+  if [ "${#WATCHES[@]}" -gt 0 ]; then
+    for entry in "${WATCHES[@]}"; do
+      ok "Apple Watch: $(echo "$entry" | cut -d' ' -f2 | tr '_' ' ') ($(echo "$entry" | cut -d' ' -f1))"
+    done
   else
     warn "Apple Watch를 찾지 못했습니다. iPhone 앱만 설치합니다 (Watch에서 개발자 모드를 켠 뒤 다시 실행하면 함께 설치됩니다)."
   fi
@@ -352,27 +400,55 @@ show_errors_since() {
     | grep -v "^\$ " | sort -u | head -n 15 | sed 's/^/      /'
 }
 
-if [ "$WATCH_ONLY" = 0 ]; then
-echo "    iPhone용 빌드 중… (처음에는 몇 분 걸립니다)"
-if ! run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build; then
-  # 옮겨진 옛 서명 파일을 찾다가 실패했으면 빌드 기록을 비우고 한 번 더 시도한다
-  missing_profile_error || fail "iPhone 앱 빌드에 실패했습니다."
-  warn "없어진 옛 서명 파일을 찾다가 실패했습니다. 빌드 기록을 비우고 다시 빌드합니다…"
-  rm -rf "$BUILD_DIR/DerivedData"
-  : > "$LOG"
-  run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$IPHONE_ID" build \
-    || fail "iPhone 앱 빌드에 실패했습니다."
-fi
-APP="$BUILD_DIR/DerivedData/Build/Products/Debug-iphoneos/ListenClear.app"
-[ -d "$APP" ] || fail "빌드 결과물을 찾지 못했습니다: $APP"
-ok "iPhone 앱 빌드 완료"
-rm -rf "$BUILD_DIR/profile-backup"   # 새 서명을 받았으므로 옮겨 둔 옛 서명은 필요 없다
+# 기기마다 그 기기를 대상으로 빌드한다. 처음 보는 기기(아내 iPhone 등)는 이때 무료 계정에 등록되고
+# 서명 파일에 추가된다. 두 번째 기기부터는 바뀐 것만 다시 빌드하므로 빠르다.
+build_iphone() {
+  run "${XB[@]}" -scheme ListenClear -destination "platform=iOS,id=$1" build
+}
 
-run xcrun devicectl device install app --device "$IPHONE_ID" "$APP" \
-  || fail "iPhone 설치에 실패했습니다. iPhone 잠금을 풀고 다시 실행해 주세요."
-ok "iPhone에 설치"
-# 자동 재설치가 만료일을 판단할 수 있도록 실제로 설치한 앱의 서명 정보를 남긴다
-cp "$APP/embedded.mobileprovision" "$BUILD_DIR/installed-iphone.mobileprovision" 2>/dev/null || true
+if [ "$WATCH_ONLY" = 0 ]; then
+IPHONE_OK=0
+for entry in "${IPHONES[@]}"; do
+  DEV_ID="$(echo "$entry" | cut -d' ' -f1)"; DEV_NAME="$(echo "$entry" | cut -d' ' -f2 | tr '_' ' ')"
+  echo "    iPhone용 빌드 중: $DEV_NAME (처음에는 몇 분 걸립니다)"
+  DEV_LOG_START=$(( $(wc -l < "$LOG") + 1 ))
+  if ! build_iphone "$DEV_ID"; then
+    if missing_profile_error; then
+      # 옮겨진 옛 서명 파일을 찾다가 실패했으면 빌드 기록을 비우고 한 번 더 시도한다
+      warn "없어진 옛 서명 파일을 찾다가 실패했습니다. 빌드 기록을 비우고 다시 빌드합니다…"
+      rm -rf "$BUILD_DIR/DerivedData"
+      : > "$LOG"; DEV_LOG_START=1
+      build_iphone "$DEV_ID"
+    else
+      false
+    fi
+  fi || {
+    # 한 대만 설치하는 경우(평소)에는 지금처럼 멈추고 원인을 보여 준다
+    [ "${#IPHONES[@]}" -le 1 ] && fail "iPhone 앱 빌드에 실패했습니다."
+    warn "$DEV_NAME 빌드에 실패했습니다. 원인으로 보이는 줄:"
+    show_errors_since "$DEV_LOG_START"
+    explain_signing
+    continue
+  }
+  APP="$BUILD_DIR/DerivedData/Build/Products/Debug-iphoneos/ListenClear.app"
+  [ -d "$APP" ] || fail "빌드 결과물을 찾지 못했습니다: $APP"
+  rm -rf "$BUILD_DIR/profile-backup"   # 새 서명을 받았으므로 옮겨 둔 옛 서명은 필요 없다
+  if run xcrun devicectl device install app --device "$DEV_ID" "$APP"; then
+    ok "iPhone에 설치: $DEV_NAME"
+    IPHONE_OK=$((IPHONE_OK + 1))
+    # 자동 재설치가 만료일을 판단할 수 있도록 실제로 설치한 앱의 서명 정보를 남긴다.
+    # 여러 대일 때는 새 기기 등록으로 서명이 바뀔 수 있으므로 가장 빨리 만료되는 것을 남긴다.
+    THIS_EXPIRY="$(profile_expiry "$APP/embedded.mobileprovision" 2>/dev/null || echo 0)"
+    if [ "$IPHONE_OK" = 1 ] || [ "$THIS_EXPIRY" -lt "${RECORDED_EXPIRY:-0}" ]; then
+      cp "$APP/embedded.mobileprovision" "$BUILD_DIR/installed-iphone.mobileprovision" 2>/dev/null || true
+      RECORDED_EXPIRY="$THIS_EXPIRY"
+    fi
+  else
+    [ "${#IPHONES[@]}" -le 1 ] && fail "iPhone 설치에 실패했습니다. iPhone 잠금을 풀고 다시 실행해 주세요."
+    warn "$DEV_NAME 설치에 실패했습니다. 그 iPhone 잠금을 풀고 다시 실행해 주세요."
+  fi
+done
+[ "$IPHONE_OK" -gt 0 ] || fail "어느 iPhone에도 설치하지 못했습니다."
 if NEW_EXPIRY="$(profile_expiry "$BUILD_DIR/installed-iphone.mobileprovision")"; then
   ok "다음 만료: $(date -r "$NEW_EXPIRY" '+%m월 %d일 %H:%M')"
   if [ "$RENEW" = 1 ] && [ "$NEW_EXPIRY" -le "$OLD_EXPIRY" ]; then
@@ -385,25 +461,26 @@ if [ "$WATCH_ONLY" = 1 ] && [ -z "$WATCH_ID" ]; then
   fail "Apple Watch를 찾지 못했습니다. Watch를 손목에 차고 잠금을 푼 뒤, Watch의 설정 > 개인정보 보호 및 보안 > 개발자 모드를 켜고 다시 실행해 주세요."
 fi
 
-if [ -n "$WATCH_ID" ]; then
-  echo "    Watch용 빌드 중…"
+for entry in ${WATCHES[@]+"${WATCHES[@]}"}; do
+  WATCH_ID="$(echo "$entry" | cut -d' ' -f1)"; DEV_NAME="$(echo "$entry" | cut -d' ' -f2 | tr '_' ' ')"
+  echo "    Watch용 빌드 중: $DEV_NAME"
   WATCH_LOG_START=$(( $(wc -l < "$LOG") + 1 ))
   if run "${XB[@]}" -scheme ListenClearWatch -destination "platform=watchOS,id=$WATCH_ID" build; then
     WATCH_APP="$BUILD_DIR/DerivedData/Build/Products/Debug-watchos/ListenClearWatch.app"
     if run xcrun devicectl device install app --device "$WATCH_ID" "$WATCH_APP"; then
-      ok "Apple Watch에 설치"
+      ok "Apple Watch에 설치: $DEV_NAME"
       cp "$WATCH_APP/embedded.mobileprovision" "$BUILD_DIR/installed-watch.mobileprovision" 2>/dev/null || true
     else
-      warn "Watch 설치에 실패했습니다. 원인으로 보이는 줄:"
+      warn "$DEV_NAME 설치에 실패했습니다. 원인으로 보이는 줄:"
       show_errors_since "$WATCH_LOG_START"
       echo "      Watch를 손목에 차고 잠금을 푼 뒤 ./tools/setup-mac.sh --watch-only 로 다시 시도해 주세요."
     fi
   else
-    warn "Watch 앱 빌드에 실패했습니다. 원인으로 보이는 줄:"
+    warn "$DEV_NAME 앱 빌드에 실패했습니다. 원인으로 보이는 줄:"
     show_errors_since "$WATCH_LOG_START"
     echo "      위 내용을 Claude에게 보내 주세요. (전체 로그: $LOG)"
   fi
-fi
+done
 
 if [ "$WATCH_ONLY" = 1 ] || [ "$NONINTERACTIVE" = 1 ]; then
   ok "설치 완료"

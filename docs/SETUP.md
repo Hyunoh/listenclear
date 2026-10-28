@@ -82,6 +82,16 @@ cd ~/listenclear && git pull && ./tools/setup-mac.sh --skip-tests --renew
 - **앱을 iPhone에서 지우지 마세요.** 만료되어 열리지 않아도 위에 다시 설치하면 기록·노트가 그대로 남습니다.
 - `No Accounts` 오류로 실패하면(터미널 빌드가 Xcode 계정을 못 씀): `./tools/clear-profiles.sh` → Xcode에서 `ListenClear.xcodeproj`를 열고 iPhone 선택 후 Product > Build(⌘B) → `./tools/setup-mac.sh --skip-tests`
 
+### 아내 iPhone·Watch에도 설치하기 (같은 Mac, 같은 무료 계정)
+- 아내 기기는 본인 Apple 계정으로 서명해 설치합니다(아내 Apple ID 불필요). 처음 설치할 때 무료 계정에 기기로 등록됩니다.
+- 처음 한 번만(아내 기기에서):
+  1. iPhone을 USB로 Mac에 연결 → 잠금 해제 → ‘이 컴퓨터를 신뢰’ → 기기 암호 입력
+  2. iPhone 설정 > 개인정보 보호 및 보안 > **개발자 모드** 켜기 → 재시동 → ‘켜기’ (메뉴가 없으면 Xcode의 Window > Devices and Simulators를 연 채로 다시 연결)
+  3. Watch 설정 > 개인정보 보호 및 보안 > **개발자 모드** 켜기 → 재시동 (Watch는 아내 iPhone과 짝지어진 상태, 손목에 차고 잠금 해제)
+- 설치: `./tools/setup-mac.sh --skip-tests` → iPhone·Watch가 여러 대면 번호로 고르라고 묻습니다(a = 모두). 묻지 않고 모두: `--all`
+- 설치 후 아내 iPhone: 설정 > 일반 > VPN 및 기기 관리 > 개발자 앱(본인 Apple ID) > **신뢰**
+- 7일 만료는 두 분 기기가 같습니다. 자동 재설치는 그 시각 Mac 근처(같은 Wi-Fi)에 있는 기기 모두에 다시 설치합니다.
+
 ### 무료 계정 7일 만료 대비: 자동 재설치 켜기 (한 번만)
 ```
 ./tools/auto-reinstall/install-agent.sh

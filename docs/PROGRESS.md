@@ -61,6 +61,8 @@
 - 2026-10-22 `--renew` 실행 → 서명 파일 3개 삭제 후 `No Accounts`로 빌드 실패. Xcode 설정 화면에는 Apple 계정(로그인됨)이 보이는데 터미널 xcodebuild만 계정을 못 씀. 안내: Xcode에서 ListenClear.xcodeproj 열고 iPhone 선택 후 Product > Build로 새 서명 받은 뒤 `setup-mac.sh --skip-tests`. 스크립트 수정: `--renew`는 서명 파일을 옮겨 두었다가 `No Accounts`면 되돌림. **자동 재설치는 터미널 빌드가 계정을 쓸 수 있어야 하므로, 이 문제가 계속되면 자동 연장이 안 됨** → 재로그인 후 다시 확인 필요
 - 2026-10-22 해결: Xcode에서 Product > Build로 새 서명을 받은 뒤 `setup-mac.sh --skip-tests` 설치 → 새 만료 **10월 28일(수) 17:14** (7일 연장 확인). 앱 배너·만료 알림 문구를 `--renew` 안내로 수정
 - 남은 확인: Xcode Apple Accounts 재로그인 후 터미널 `--renew`가 성공하는지(성공해야 자동 재설치가 만료를 연장함, 다음 자동 재설치 시점 약 10/26). 안 되면 10/27 알림 때 Xcode 빌드 → 설치
+- 2026-10-28 **재설치 성공: 다음 만료 11월 3일 21:16** (clear-profiles → Xcode ⌘B → setup-mac, 빌드 기록 삭제 후)
+- 2026-10-28 아내 기기 설치 시작(무료 계정으로 먼저 시도, 아내 iPhone iOS 26 이상 확인). `setup-mac.sh`가 iPhone·Watch 여러 대를 고르거나(`--all`이면 모두) 각 기기를 대상으로 빌드·설치하도록 수정, 자동 재설치는 연결된 기기 모두. 확인할 것: 아내 iPhone·Watch(watchOS 10.6.2) 설치, 무료 계정 기기 수 제한에 걸리는지
 - 2026-10-28 clear-profiles → Xcode ⌘B 성공 → `setup-mac.sh` 실패: `unable to read input file …/df145e2c….mobileprovision: No such file` (ListenClearWatch). 터미널 빌드 기록(`build/DerivedData`)에 옮겨진 옛 Watch 서명 파일 이름이 남아 있었음 → clear-profiles가 `build/DerivedData`도 지우고, setup-mac은 `--renew` 때 빌드 기록 삭제 + 이 오류면 DerivedData 비우고 한 번 더 빌드
 - 2026-10-28(만료 당일) 사용자가 즉시 재설치 방법 문의 → 자동 연장이 안 된 것으로 보임. `tools/clear-profiles.sh`(이 앱 서명 파일만 옮김) 추가, 안내: clear-profiles → Xcode ⌘B → `setup-mac.sh --skip-tests`. `build/auto-reinstall.log` 결과 받아 원인 기록 필요
 - 2026-10-22 마지막 설치는 `--renew` 없이 실행 → 터미널 빌드가 Apple 계정을 쓸 수 있는지(자동 연장 가능 여부)는 아직 모름. 사용자에게 Xcode 계정 재로그인 후 `--renew` 시험 요청
@@ -71,7 +73,7 @@
 - OpenAI 음성 인식 엔진 (Phase 1 마지막 항목)
 - Anthropic 키를 넣으면: 사전에 없는 표현의 AI 풀이 확인 (선택 사항)
 - 보류된 실기기 테스트: 30분 배터리 소모, 실제 대화 사용
-- 아내 iPhone·Watch(watchOS 10.6.2) 설치 (무료 계정은 기기 수 제한 → 유료 계정 전환 검토)
+- 아내 iPhone·Watch(watchOS 10.6.2) 설치 진행 중(2026-10-28, 무료 계정으로 먼저 시도. 기기 수 제한에 걸리면 유료 계정 전환 검토)
 
 ## 새 세션에서 이어 하는 법
 - 사용자: Claude Code에서 이 저장소(Hyunoh/listenclear)를 열고 "docs/PROGRESS.md 읽고 이어서 ○○ 기능 추가해 줘"처럼 요청한다.
