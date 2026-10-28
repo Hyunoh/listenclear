@@ -63,7 +63,8 @@ explain_signing() {
     printf "\n\033[1;33m원인: 터미널 빌드(xcodebuild)가 Xcode의 Apple ID를 쓰지 못했습니다.\033[0m\n"
     echo "  서명 파일을 새로 받으려면 Apple ID가 필요합니다. Xcode 화면에는 로그인되어 있어도 터미널 빌드에서는"
     echo "  ‘계정 없음’으로 나오는 경우가 있습니다(Apple 쪽 문제로 보고됨)."
-    echo "  해결 1 (확실한 방법): Xcode에서 한 번 빌드해 서명 파일을 받은 뒤 이 명령을 --renew 없이 다시 실행"
+    echo "  해결 1 (확실한 방법): ./tools/clear-profiles.sh 실행 → Xcode에서 한 번 빌드해 새 서명을 받은 뒤"
+    echo "        이 명령을 --renew 없이 다시 실행"
     echo "        open ListenClear.xcodeproj → 위쪽 기기 선택에서 iPhone 선택 → 메뉴 Product > Build (⌘B)"
     echo "  해결 2: Xcode > Settings… (⌘,) > Apple Accounts 에서 계정을 선택해 로그아웃했다가 다시 로그인"
   elif grep -qi "maximum App ID limit\|App ID limit" "$LOG"; then

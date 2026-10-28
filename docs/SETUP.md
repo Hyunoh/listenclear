@@ -80,6 +80,7 @@ cd ~/listenclear && git pull && ./tools/setup-mac.sh --skip-tests --renew
 - `--renew`가 있어야 만료일이 7일 늘어납니다. 없으면 Xcode가 Mac에 남아 있는 옛 서명을 다시 써서 만료일이 그대로입니다.
 - 끝나면 ‘다음 만료: ○월 ○일’이 표시됩니다.
 - **앱을 iPhone에서 지우지 마세요.** 만료되어 열리지 않아도 위에 다시 설치하면 기록·노트가 그대로 남습니다.
+- `No Accounts` 오류로 실패하면(터미널 빌드가 Xcode 계정을 못 씀): `./tools/clear-profiles.sh` → Xcode에서 `ListenClear.xcodeproj`를 열고 iPhone 선택 후 Product > Build(⌘B) → `./tools/setup-mac.sh --skip-tests`
 
 ### 무료 계정 7일 만료 대비: 자동 재설치 켜기 (한 번만)
 ```
