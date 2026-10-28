@@ -97,7 +97,7 @@ cd ~/listenclear && git pull && ./tools/setup-mac.sh --skip-tests --renew
 - 7일 만료는 두 분 기기가 같습니다. 자동 재설치는 그 시각 Mac 근처(같은 Wi-Fi)에 있는 기기 모두에 다시 설치합니다.
 - **아내 Watch(Series 5)는 2.4GHz Wi-Fi만** 씁니다. 학교 기숙사 Wi-Fi는 5GHz 전용이라 이 Wi-Fi에서는 Mac이 아내 Watch에 연결하지 못합니다(자동 재설치도 아내 Watch는 못 함). 아내 Watch 설치·재설치 순서:
   1. 본인 iPhone 설정 > 개인용 핫스팟 > ‘다른 사람의 연결 허용’과 **‘호환성 최대화’** 켜기
-  2. Mac, 아내 iPhone, 아내 Watch(설정 > Wi-Fi)를 그 핫스팟에 연결
+  2. Mac, 아내 iPhone, 아내 Watch(설정 > Wi-Fi)를 그 핫스팟에 연결 (아내 iPhone·Mac의 **블루투스는 켜 둠** — Xcode가 Watch 연결을 블루투스로 시작한 뒤 Wi-Fi로 넘어감. 끄면 `Bluetooth connection … invalidated before tunnel could be created` 오류)
   3. `./tools/setup-mac.sh --skip-tests --renew` → 기기 선택에서 `a` (터미널 빌드가 `No Accounts`면 `./tools/clear-profiles.sh` → Xcode에서 Product > Build → `./tools/setup-mac.sh --skip-tests`)
 
 ### 무료 계정 7일 만료 대비: 자동 재설치 켜기 (한 번만)

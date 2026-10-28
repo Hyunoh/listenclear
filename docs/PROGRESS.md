@@ -63,6 +63,7 @@
 - 2026-10-22 해결: Xcode에서 Product > Build로 새 서명을 받은 뒤 `setup-mac.sh --skip-tests` 설치 → 새 만료 **10월 28일(수) 17:14** (7일 연장 확인). 앱 배너·만료 알림 문구를 `--renew` 안내로 수정
 - 남은 확인: Xcode Apple Accounts 재로그인 후 터미널 `--renew`가 성공하는지(성공해야 자동 재설치가 만료를 연장함, 다음 자동 재설치 시점 약 10/26). 안 되면 10/27 알림 때 Xcode 빌드 → 설치
 - 2026-10-28 **재설치 성공: 다음 만료 11월 3일 21:16** (clear-profiles → Xcode ⌘B → setup-mac, 빌드 기록 삭제 후)
+- 2026-10-28 핫스팟 연결 후 Xcode가 아내 Watch 정보(watchOS 10.6.2 21U594)를 읽음. 새 오류 `Bluetooth connection to the device was invalidated before tunnel could be created` → 앞서 꺼 둔 아내 iPhone 블루투스가 원인으로 추정, 블루투스 켜고 Watch 잠금 해제 상태로 재시도 안내
 - 2026-10-28 **원인 확정·해결:** 학교망이 5GHz 전용, 아내 Watch(Series 5)는 2.4GHz 전용 → 본인 iPhone 핫스팟(호환성 최대화)에 Mac·아내 iPhone·Watch를 연결해 Xcode 연결 성공. 아내 기기 앱 설치 결과·다음 만료 확인 대기
 - 2026-10-28 블루투스를 꺼도 시간 초과 지속, Watch는 Mac과 같은 Wi-Fi 이름(✓). 네트워크는 학교가 설치한 기숙사 공유기, 본인 기기는 같은 환경에서 성공 → 아내 Watch만의 차이로 **Series 5 = 2.4GHz 전용**(Mac은 5GHz 가능성) 추정. 안내: Mac 채널 대역 확인 → 2.4GHz 이름 또는 본인 iPhone 핫스팟(호환성 최대화), Mac 재시동 후 재시도, 안 되면 아내 iPhone 앱만 먼저
 - 2026-10-28 Watch에서 ‘신뢰’ 후 아내 Watch(‘신은지의 Apple Watch’, Series 5)가 Xcode 목록에 나타남. 오류: `A connection to this device could not be established. Operation timed out` + ‘unlocked and associated with the same local area network as this Mac’ → Mac·Watch 직접 Wi-Fi 연결 문제. 안내: Watch 잠금 해제·화면 유지, 세 기기 같은 Wi-Fi(집), Watch가 실제 Wi-Fi 사용하도록 아내 iPhone 블루투스 잠시 끄기
