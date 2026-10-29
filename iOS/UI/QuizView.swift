@@ -11,7 +11,7 @@ struct QuizView: View {
     var body: some View {
         NavigationStack {
             List {
-                let sets = QuizBuilder.sets(notes.items)
+                let sets = QuizBuilder.sets(notes.englishItems)
                 if sets.isEmpty {
                     Text("노트에 저장한 단어·표현으로 퀴즈를 만듭니다. 먼저 실시간 화면이나 기록에서 ‘범위 선택’으로 단어를 찾아 노트에 저장해 주세요.")
                         .foregroundStyle(.secondary)
@@ -19,13 +19,13 @@ struct QuizView: View {
                     Section {
                         ForEach(sets) { set in
                             NavigationLink {
-                                QuizRunView(set: set, allNotes: notes.items)
+                                QuizRunView(set: set, allNotes: notes.englishItems)
                             } label: {
                                 SetRow(set: set)
                             }
                         }
                     } footer: {
-                        Text("저장한 순서대로 20개씩 한 세트입니다. 4지선다로 뜻·동의어·반의어를 섞어 묻습니다.")
+                        Text("저장한 순서대로 20개씩 한 세트입니다. 4지선다로 뜻·동의어·반의어를 섞어 묻습니다. 중국어 노트는 퀴즈에 나오지 않습니다.")
                     }
                 }
                 materialSection
@@ -38,7 +38,7 @@ struct QuizView: View {
     @ViewBuilder
     private var materialSection: some View {
         let missing = notes.itemsWithoutQuizMaterial
-        if !notes.items.isEmpty && !missing.isEmpty {
+        if !notes.englishItems.isEmpty && !missing.isEmpty {
             Section {
                 Button {
                     Task {

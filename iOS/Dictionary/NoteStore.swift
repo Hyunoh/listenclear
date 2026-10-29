@@ -42,7 +42,10 @@ final class NoteStore: ObservableObject {
     }
 
     /// 동의어·반의어 문제 재료가 아직 없는 노트
-    var itemsWithoutQuizMaterial: [NoteItem] { items.filter { $0.quiz == nil } }
+    /// 퀴즈는 영어 노트만 출제한다 (중국어 퀴즈는 사용자가 원할 때 추가, 2026-10-29)
+    var englishItems: [NoteItem] { items.filter { !$0.isMandarin } }
+
+    var itemsWithoutQuizMaterial: [NoteItem] { englishItems.filter { $0.quiz == nil } }
 
     /// Thesaurus.com에서 동의어·반의어를 가져와 퀴즈 재료로 붙인다 (실패하면 그대로 두고 뜻 문제만 낸다)
     func generateQuizMaterial(for ids: [UUID], using dictionary: DictionaryService) async -> Int {

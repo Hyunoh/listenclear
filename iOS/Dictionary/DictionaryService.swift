@@ -31,6 +31,7 @@ final class DictionaryService {
 
     var claudeModel: () -> ClaudeAPI.Model = { .opus }
     private var thesaurusCache: [String: ThesaurusResult] = [:]
+    private var chineseCache: [String: DictionaryEntry] = [:]
 
     init(translator: TranslationService) {
         self.translator = translator
@@ -56,6 +57,29 @@ final class DictionaryService {
         } catch {
             return Result(entry: nil, query: query, usedAI: false, aiError: error.localizedDescription)
         }
+    }
+
+    // MARK: - 중국어 (2026-10-29)
+
+    struct ChineseResult {
+        var entry: DictionaryEntry
+        /// 네이버 사전을 읽지 못한 이유 (DeepL로 대신한 경우, 뜻 시트에 작게 표시)
+        var naverFailure: String?
+    }
+
+    /// 중국어 단어 뜻: ① 네이버 중국어사전(보이지 않는 웹 화면으로 읽기) → ② 없으면 DeepL 한국어 뜻 + 기기에서 계산한 병음.
+    /// 같은 단어는 앱 실행 중 한 번만 찾는다.
+    func lookupChinese(_ selection: String) async -> ChineseResult {
+        let query = TextTokens.mandarinQuery(selection)
+        if let cached = chineseCache[query] { return ChineseResult(entry: cached) }
+        guard !query.isEmpty else { return ChineseResult(entry: NaverZhParser.fallback(query: selection, korean: nil)) }
+        let outcome = await NaverZhWebFetcher.shared.fetch(query)
+        if let entry = outcome.entry {
+            chineseCache[query] = entry
+            return ChineseResult(entry: entry)
+        }
+        let korean = try? await translator.translate([query], source: ListeningLanguage.mandarin.deeplSourceCode).first
+        return ChineseResult(entry: NaverZhParser.fallback(query: query, korean: korean), naverFailure: outcome.failure)
     }
 
     /// AI 풀이만 따로 (사전 결과가 있어도 문맥 풀이를 보고 싶을 때)

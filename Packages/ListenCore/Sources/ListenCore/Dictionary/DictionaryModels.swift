@@ -13,6 +13,8 @@ public enum DictionarySource: String, Codable, Sendable {
         case .deepl: return "DeepL 번역"
         }
     }
+    /// 중국어 듣기 모드의 결과인지
+    public var isChinese: Bool { self == .naver || self == .deepl }
 }
 
 /// 뜻 하나
@@ -137,6 +139,16 @@ public struct NoteItem: Codable, Equatable, Sendable, Identifiable {
         self.quiz = quiz
         self.language = language
         self.pinyin = pinyin
+    }
+}
+
+extension NoteItem {
+    /// 중국어 사전 결과 → 노트: 뜻 1~3개를 " / "로 잇고, 첫 뜻의 품사와 병음을 함께 저장한다
+    public static func mandarin(_ entry: DictionaryEntry, heardSentence: String, sessionID: String?) -> NoteItem {
+        NoteItem(expression: entry.headword, partOfSpeech: entry.senses.first?.partOfSpeech,
+                 definition: entry.senses.map(\.definition).joined(separator: " / "), korean: nil, example: nil,
+                 heardSentence: heardSentence, source: entry.source, sessionID: sessionID,
+                 language: .mandarin, pinyin: entry.pinyin)
     }
 }
 

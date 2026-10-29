@@ -23,6 +23,22 @@ enum SessionArchive {
     /// 한국어 번역 (발화 단위 번호 → 번역문)
     static func translationURL(for id: String) -> URL { root.appendingPathComponent("\(id)-ko.json") }
 
+    /// 기록 정보 (듣기 언어). 2026-10-29 이전 기록에는 없다 → 영어.
+    static func metaURL(for id: String) -> URL { root.appendingPathComponent("\(id)-meta.json") }
+
+    private struct Meta: Codable { var language: ListeningLanguage }
+
+    static func saveLanguage(_ language: ListeningLanguage, id: String) {
+        guard let data = try? JSONEncoder().encode(Meta(language: language)) else { return }
+        try? data.write(to: metaURL(for: id), options: .atomic)
+    }
+
+    static func loadLanguage(id: String) -> ListeningLanguage {
+        guard let data = try? Data(contentsOf: metaURL(for: id)),
+              let meta = try? JSONDecoder().decode(Meta.self, from: data) else { return .english }
+        return meta.language
+    }
+
     static func loadTranslations(id: String) -> [Int: String] {
         guard let data = try? Data(contentsOf: translationURL(for: id)),
               let stored = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }

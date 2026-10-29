@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
     /// 연속 번역 (Watch의 번역 버튼으로 켜고 끈다): 켜져 있으면 새로 확정되는 문장을 모두 자동 번역한다
     @Published private(set) var autoTranslate = false   // init에서 settings.translateOn으로 복원
     @Published private(set) var droppedChunks = 0
+    /// 지금(또는 마지막) 세션의 듣기 언어. 녹음을 시작할 때 설정값으로 정하고, 녹음 중에는 바뀌지 않는다.
+    @Published private(set) var sessionLanguage: ListeningLanguage = .english
 
     // MARK: 내부 상태
     private var sessionID: String?
@@ -105,7 +107,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.policy.setConfig(self.settings.segmentConfig)
+                    self.policy.setConfig(self.settings.segmentConfig(for: self.sessionLanguage))
                 }
             }
             .store(in: &cancellables)
@@ -115,6 +117,7 @@ final class AppModel: ObservableObject {
 
         // 지난번 번역 켜짐 상태를 복원한다
         autoTranslate = settings.translateOn
+        sessionLanguage = settings.listeningLanguage
 
         // 지난번에 켜 두었던 Watch 대기 모드를 다시 켠다
         if settings.watchStandby { setStandby(true, remember: false) }
@@ -142,10 +145,14 @@ final class AppModel: ObservableObject {
         translations = [:]
         translatingIDs = []
         player.stop()
-        policy = SegmentPolicy(config: settings.segmentConfig)
+        // 듣기 언어는 녹음을 시작할 때의 설정으로 이 세션 전체를 처리한다
+        sessionLanguage = settings.listeningLanguage
+        router.language = sessionLanguage
+        policy = SegmentPolicy(config: settings.segmentConfig(for: sessionLanguage), language: sessionLanguage)
 
         let id = SessionArchive.newSessionID()
         sessionID = id
+        SessionArchive.saveLanguage(sessionLanguage, id: id)
         writer = try? AudioFileWriter(url: SessionArchive.audioURL(for: id))
 
         if source == .phone {
@@ -367,7 +374,7 @@ final class AppModel: ObservableObject {
             units += committed
             if autoTranslate { translate(ids: committed.map(\.index)) }
         }
-        openText = policy.openWords.map(\.text).joined(separator: " ")
+        openText = policy.openWords.map(\.text).joined(separator: sessionLanguage.separator)
         scheduleWatchUpdate()
     }
 
@@ -390,11 +397,12 @@ final class AppModel: ObservableObject {
         let texts = targets.map(\.text)
         // 번역 대상 바로 앞의 문장들을 문맥으로 함께 보낸다 (조각 번역이 어색해지지 않게)
         let firstPosition = units.firstIndex { $0.index == targetIDs[0] } ?? 0
-        let leading = units[max(0, firstPosition - 3)..<firstPosition].map(\.text).joined(separator: " ")
+        let leading = units[max(0, firstPosition - 3)..<firstPosition].map(\.text).joined(separator: sessionLanguage.separator)
         let sessionAtRequest = sessionID
+        let source = sessionLanguage.deeplSourceCode
         Task {
             do {
-                let results = try await translator.translate(texts, leadingContext: leading)
+                let results = try await translator.translate(texts, leadingContext: leading, source: source)
                 // 그사이 새 녹음을 시작했으면 결과를 버린다
                 if sessionID == sessionAtRequest {
                     for (id, text) in zip(targetIDs, results) { translations[id] = text }
@@ -426,6 +434,19 @@ final class AppModel: ObservableObject {
         if changed { sendState() } else if on { sendTranscript() }
     }
 
+    /// 듣기 언어를 바꾼다 (실시간 화면의 EN/中 버튼·설정 공용). 녹음 중에는 바꿀 수 없다 → false.
+    /// 바꾼 언어는 다음 녹음부터 적용되고, Watch에도 알린다.
+    @discardableResult
+    func setListeningLanguage(_ language: ListeningLanguage) -> Bool {
+        guard !isRecording, !isFinishing else {
+            notice = "녹음 중에는 듣기 언어를 바꿀 수 없습니다. 녹음을 멈춘 뒤 바꿔 주세요."
+            return false
+        }
+        settings.listeningLanguage = language
+        sendState()
+        return true
+    }
+
     /// ‘Watch 앱을 열면 바로 녹음’ 설정을 바꾸고 Watch에 알린다 (Watch가 꺼져 있으면 다음 연결 때 전달)
     func setWatchAutoRecord(_ on: Bool) {
         settings.watchAutoRecord = on
@@ -437,6 +458,14 @@ final class AppModel: ObservableObject {
     /// Watch가 고른 단어를 사전에서 찾아 품사·핵심 뜻 1~2개를 돌려준다
     private func lookupForWatch(_ request: LookupRequestPayload) {
         Task {
+            // 중국어 세션: 네이버 중국어사전(없으면 DeepL 뜻·병음)
+            if sessionLanguage == .mandarin {
+                let found = await dictionary.lookupChinese(request.selection)
+                watchLookups[request.id] = (found.entry, request.sentence)
+                if watchLookups.count > 20 { watchLookups.removeValue(forKey: watchLookups.keys.min()!) }
+                connectivity.send(.lookupResult(.make(id: request.id, entry: found.entry)))
+                return
+            }
             let result = await dictionary.lookup(request.selection, sentence: request.sentence)
             let reply: LookupResultPayload
             if let entry = result.entry {
@@ -454,6 +483,12 @@ final class AppModel: ObservableObject {
     /// Watch에서 ‘저장’을 누르면 첫 번째 뜻을 노트에 저장한다 (동의어·반의어도 함께)
     private func saveWatchLookup(_ id: Int) {
         guard let found = watchLookups[id], let sense = found.entry.senses.first else { return }
+        if found.entry.source.isChinese {
+            // 중국어: 동의어·반의어 없이 뜻 1~3개를 함께 저장 (퀴즈에는 나오지 않음)
+            notes.add(NoteItem.mandarin(found.entry, heardSentence: found.sentence, sessionID: sessionID))
+            connectivity.send(.lookupResult(.make(id: id, entry: found.entry, saved: true)))
+            return
+        }
         Task {
             let material = await dictionary.thesaurus(found.entry.headword)?.quizMaterial
             notes.add(NoteItem(expression: found.entry.headword, partOfSpeech: found.entry.partOfSpeech,
@@ -502,7 +537,9 @@ final class AppModel: ObservableObject {
             notice: notice,
             translateMode: autoTranslate,
             autoRecordOnOpen: settings.watchAutoRecord,
-            startRequestID: lastStartRequestID
+            startRequestID: lastStartRequestID,
+            // 녹음 중이면 그 세션의 언어, 아니면 다음 녹음에 쓸 설정값
+            listeningLanguage: (isRecording || isFinishing) ? sessionLanguage : settings.listeningLanguage
         ))
         connectivity.send(state)
         connectivity.updateContext(state)

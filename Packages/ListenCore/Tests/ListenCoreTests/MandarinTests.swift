@@ -153,6 +153,19 @@ final class MandarinTests: XCTestCase {
         XCTAssertTrue(entry.pinyin?.contains("wǒ") ?? false)
     }
 
+    func testMandarinNote() {
+        let entry = NaverZhParser.parse(json: #"{"items":[{"word":"打包","pinyin":"dǎbāo","means":[{"pos":"동사","text":"포장하다"},{"pos":"동사","text":"짐을 꾸리다"}]}]}"#,
+                                        query: "打包")!
+        let note = NoteItem.mandarin(entry, heardSentence: "可以打包吗？", sessionID: "s1")
+        XCTAssertTrue(note.isMandarin)
+        XCTAssertEqual(note.expression, "打包")
+        XCTAssertEqual(note.definition, "포장하다 / 짐을 꾸리다")
+        XCTAssertEqual(note.partOfSpeech, "동사")
+        XCTAssertEqual(note.pinyin, "dǎbāo")
+        XCTAssertTrue(note.source.isChinese)
+        XCTAssertFalse(DictionarySource.oxford.isChinese)
+    }
+
     func testNaverSearchURL() {
         let url = NaverZhParser.searchURL("打包").absoluteString
         XCTAssertTrue(url.hasPrefix("https://zh.dict.naver.com/#/search?query=%E6%89%93"))

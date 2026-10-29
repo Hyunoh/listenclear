@@ -8,7 +8,7 @@ import ListenCore
 final class AppleSpeechEngine: TranscriptionEngine {
     let kind: EngineKind = .apple
     var onEvent: ((EngineEvent) -> Void)?
-    /// 준비 상태 안내 (예: 영어 인식 모델을 처음 내려받는 중)
+    /// 준비 상태 안내 (예: 인식 모델을 처음 내려받는 중)
     var onStatus: ((String) -> Void)?
 
     private var analyzer: SpeechAnalyzer?
@@ -17,6 +17,11 @@ final class AppleSpeechEngine: TranscriptionEngine {
     private var converter: AVAudioConverter?
     private var analyzerFormat: AVAudioFormat?
     private var offset: Double = 0
+    private let language: ListeningLanguage
+
+    init(language: ListeningLanguage = .english) {
+        self.language = language
+    }
 
     func start(timelineOffset: Double) async throws {
         offset = timelineOffset
@@ -30,13 +35,14 @@ final class AppleSpeechEngine: TranscriptionEngine {
 
         // 최신 SpeechTranscriber는 기기 성능 요건이 있다(Apple: 구형 기기는 DictationTranscriber 사용 권장).
         // 사용자 iPhone SE에서 "not subscribed to transcription.en" 오류가 계속 나 이 요건 때문으로 추정한다(2026-10-20).
-        let english = Locale(identifier: "en-US")
+        let wanted = Locale(identifier: language.appleLocaleIdentifier)
+        let languageName = language == .mandarin ? "중국어" : "영어"
         let module: any SpeechModule
         let locale: Locale
         let results: () -> Task<Void, Never>
         if SpeechTranscriber.isAvailable {
-            guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: english) else {
-                throw EngineError.unsupported("이 iPhone에서는 Apple 영어 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
+            guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: wanted) else {
+                throw EngineError.unsupported("이 iPhone에서는 Apple \(languageName) 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
             }
             let transcriber = SpeechTranscriber(
                 locale: supported,
@@ -58,8 +64,8 @@ final class AppleSpeechEngine: TranscriptionEngine {
                 }
             }
         } else {
-            guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: english) else {
-                throw EngineError.unsupported("이 iPhone에서는 Apple 영어 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
+            guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: wanted) else {
+                throw EngineError.unsupported("이 iPhone에서는 Apple \(languageName) 인식을 쓸 수 없습니다. Deepgram으로 바꿔 주세요.")
             }
             let transcriber = DictationTranscriber(
                 locale: supported,
@@ -86,9 +92,9 @@ final class AppleSpeechEngine: TranscriptionEngine {
         do {
             // 앱이 쓸 언어를 예약한다. iOS가 오래 쓰지 않은 예약을 풀 수 있으므로 시작할 때마다 확인한다.
             try await Self.reserve(locale)
-            // 영어 인식 모델이 없으면 내려받는다 (최초 1회)
+            // 인식 모델이 없으면 내려받는다 (언어마다 최초 1회)
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
-                onStatus?("Apple 영어 인식 모델을 내려받는 중입니다 (처음 한 번)…")
+                onStatus?("Apple \(languageName) 인식 모델을 내려받는 중입니다 (처음 한 번)…")
                 try await request.downloadAndInstall()
             }
         } catch {
@@ -139,7 +145,7 @@ final class AppleSpeechEngine: TranscriptionEngine {
             _ = await AssetInventory.release(reservedLocale: other)
         }
         guard try await AssetInventory.reserve(locale: locale) else {
-            throw EngineError.failed("영어 인식 언어를 예약하지 못했습니다.")
+            throw EngineError.failed("인식 언어를 예약하지 못했습니다.")
         }
     }
 

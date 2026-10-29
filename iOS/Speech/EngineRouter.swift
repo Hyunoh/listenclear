@@ -13,14 +13,16 @@ final class EngineRouter {
     /// 엔진이 바뀌거나 폴백했을 때 사용자에게 보여줄 안내
     var onNotice: ((String) -> Void)?
     var onEngineChanged: ((EngineKind) -> Void)?
+    /// 듣기 언어 (세션을 시작할 때 AppModel이 정한다)
+    var language: ListeningLanguage = .english
 
     func makeEngine(_ kind: EngineKind) throws -> TranscriptionEngine {
         switch kind {
         case .apple:
-            return AppleSpeechEngine()
+            return AppleSpeechEngine(language: language)
         case .deepgram:
             guard let key = KeychainStore.get(.deepgram) else { throw EngineError.missingAPIKey("Deepgram") }
-            return DeepgramEngine(apiKey: key)
+            return DeepgramEngine(apiKey: key, language: language)
         case .openai:
             throw EngineError.unsupported("OpenAI 실시간 전사는 Phase 1에서 지원합니다.")
         }

@@ -8,6 +8,7 @@ final class DeepgramEngine: NSObject, TranscriptionEngine {
     var onEvent: ((EngineEvent) -> Void)?
 
     private let apiKey: String
+    private let language: ListeningLanguage
     private var task: URLSessionWebSocketTask?
     private lazy var session = URLSession(configuration: .default)
     private var offset: Double = 0
@@ -15,13 +16,15 @@ final class DeepgramEngine: NSObject, TranscriptionEngine {
     private var finished = false
     private var closedContinuation: CheckedContinuation<Void, Never>?
 
-    init(apiKey: String) {
+    init(apiKey: String, language: ListeningLanguage = .english) {
         self.apiKey = apiKey
+        self.language = language
     }
 
-    static let query: [URLQueryItem] = [
+    /// 듣기 언어만 다르고 나머지 설정은 같다 (중국어: `language=zh`, Nova-3 보통화 간체)
+    static func query(language: ListeningLanguage) -> [URLQueryItem] { [
         .init(name: "model", value: "nova-3"),
-        .init(name: "language", value: "en"),
+        .init(name: "language", value: language.deepgramCode),
         .init(name: "encoding", value: "linear16"),
         .init(name: "sample_rate", value: "16000"),
         .init(name: "channels", value: "1"),
@@ -30,12 +33,12 @@ final class DeepgramEngine: NSObject, TranscriptionEngine {
         .init(name: "punctuate", value: "true"),
         .init(name: "endpointing", value: "300"),
         .init(name: "vad_events", value: "true")
-    ]
+    ] }
 
     func start(timelineOffset: Double) async throws {
         offset = timelineOffset
         var components = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
-        components.queryItems = Self.query
+        components.queryItems = Self.query(language: language)
         var request = URLRequest(url: components.url!)
         request.setValue("Token \(apiKey)", forHTTPHeaderField: "Authorization")
         let task = session.webSocketTask(with: request)

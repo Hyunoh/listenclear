@@ -9,6 +9,10 @@ final class AppSettings: ObservableObject {
     @Published var watchStandby: Bool { didSet { defaults.set(watchStandby, forKey: "watchStandby") } }
     /// Watch 앱을 열면 바로 녹음 (컴플리케이션·제어 센터·앱 아이콘, 손목 들기는 제외). Watch에 전달해 저장한다.
     @Published var watchAutoRecord: Bool { didSet { defaults.set(watchAutoRecord, forKey: "watchAutoRecord") } }
+    /// 듣기 언어 (영어/중국어). 녹음을 시작할 때의 값으로 그 세션을 처리한다 (2026-10-29)
+    @Published var listeningLanguage: ListeningLanguage {
+        didSet { defaults.set(listeningLanguage.rawValue, forKey: "listeningLanguage") }
+    }
     @Published var engine: EngineKind { didSet { defaults.set(engine.rawValue, forKey: "engine") } }
     @Published var segmentPreset: SegmentPreset { didSet { defaults.set(segmentPreset.rawValue, forKey: "segmentPreset") } }
     @Published var customPauseSec: Double { didSet { defaults.set(customPauseSec, forKey: "customPauseSec") } }
@@ -29,6 +33,7 @@ final class AppSettings: ObservableObject {
         defaults.register(defaults: [
             "watchStandby": false,
             "watchAutoRecord": false,
+            "listeningLanguage": ListeningLanguage.english.rawValue,
             "engine": EngineKind.deepgram.rawValue,
             "segmentPreset": SegmentPreset.balanced.rawValue,
             "customPauseSec": 2.0,
@@ -42,6 +47,7 @@ final class AppSettings: ObservableObject {
         ])
         watchStandby = defaults.bool(forKey: "watchStandby")
         watchAutoRecord = defaults.bool(forKey: "watchAutoRecord")
+        listeningLanguage = ListeningLanguage(rawValue: defaults.string(forKey: "listeningLanguage") ?? "") ?? .english
         engine = EngineKind(rawValue: defaults.string(forKey: "engine") ?? "") ?? .deepgram
         segmentPreset = SegmentPreset(rawValue: defaults.string(forKey: "segmentPreset") ?? "") ?? .balanced
         customPauseSec = defaults.double(forKey: "customPauseSec")
@@ -54,8 +60,11 @@ final class AppSettings: ObservableObject {
         claudeModel = ClaudeAPI.Model(rawValue: defaults.string(forKey: "claudeModel") ?? "") ?? .opus
     }
 
-    var segmentConfig: SegmentPolicyConfig {
+    var segmentConfig: SegmentPolicyConfig { segmentConfig(for: listeningLanguage) }
+
+    /// 언어별 발화 구분 기준 (영어는 지금까지와 같고, 중국어는 글자 수 기준 프리셋)
+    func segmentConfig(for language: ListeningLanguage) -> SegmentPolicyConfig {
         SegmentPolicyConfig.preset(segmentPreset, custom: SegmentPolicyConfig(
-            pauseSec: customPauseSec, maxSec: customMaxSec, maxWords: customMaxWords))
+            pauseSec: customPauseSec, maxSec: customMaxSec, maxWords: customMaxWords), language: language)
     }
 }
