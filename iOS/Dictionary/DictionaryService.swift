@@ -82,6 +82,12 @@ final class DictionaryService {
         return ChineseResult(entry: NaverZhParser.fallback(query: query, korean: korean), naverFailure: outcome.failure)
     }
 
+    /// 중국어 문장 → 한국어 (뜻 시트의 문장 번역, 실패하면 nil)
+    func translateChinese(_ sentence: String) async -> String? {
+        guard translator.hasKey else { return nil }
+        return try? await translator.translate([sentence], source: ListeningLanguage.mandarin.deeplSourceCode).first
+    }
+
     /// AI 풀이만 따로 (사전 결과가 있어도 문맥 풀이를 보고 싶을 때)
     func explain(_ expression: String, sentence: String) async throws -> ClaudeAPI.Explanation {
         guard let key = KeychainStore.get(.anthropic) else { throw ClaudeAPI.APIError.missingKey }

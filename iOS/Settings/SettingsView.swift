@@ -25,6 +25,19 @@ struct SettingsView: View {
                         Text(EngineKind.deepgram.label).tag(EngineKind.deepgram)
                     }
                     Toggle("엔진 실패 시 다른 엔진으로 자동 전환", isOn: $settings.autoFallback)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("듣기 언어")
+                        Picker("듣기 언어", selection: Binding(
+                            get: { settings.listeningLanguage },
+                            set: { model.setListeningLanguage($0) }
+                        )) {
+                            ForEach(ListeningLanguage.allCases, id: \.self) { language in
+                                Text(language.label).tag(language)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(model.isRecording || model.isFinishing)
+                    }
                     Toggle(isOn: Binding(get: { model.standby }, set: { model.setStandby($0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Watch 대기 모드")
@@ -44,7 +57,7 @@ struct SettingsView: View {
                 } header: {
                     Text("인식")
                 } footer: {
-                    Text("입력 마이크는 녹음 버튼을 누른 기기로 자동 선택됩니다. iPhone에서 누르면 iPhone 마이크, Watch에서 누르면 Watch 마이크로 녹음합니다.")
+                    Text("입력 마이크는 녹음 버튼을 누른 기기로 자동 선택됩니다. iPhone에서 누르면 iPhone 마이크, Watch에서 누르면 Watch 마이크로 녹음합니다. 듣기 언어는 녹음 버튼을 누를 때의 언어로 받아쓰며, 실시간 화면의 EN/中 버튼과 같은 설정입니다(녹음 중에는 바꿀 수 없음). 중국어에서는 단어를 길게 누르면 네이버 중국어사전 뜻(없으면 DeepL 한국어 뜻)이 나옵니다. 퀴즈는 영어 노트만 출제합니다.")
                 }
 
                 Section {
@@ -64,7 +77,7 @@ struct SettingsView: View {
                         }
                         Stepper("최대 단어 수 \(settings.customMaxWords)단어", value: $settings.customMaxWords, in: 6...40)
                     } else {
-                        Text(settings.segmentConfig.summary).foregroundStyle(.secondary)
+                        Text(settings.segmentConfig.summary(for: settings.listeningLanguage)).foregroundStyle(.secondary)
                     }
                 } header: {
                     Text("발화 구분")

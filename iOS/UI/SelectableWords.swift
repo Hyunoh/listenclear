@@ -10,6 +10,8 @@ import UIKit
 struct SelectableWords: View {
     let words: [String]
     var font: Font = .system(.title3, design: .serif)
+    /// 단어 사이 간격 (중국어는 띄어쓰기가 없으므로 0)
+    var wordSpacing: CGFloat = 5
     var color: Color = .primary
     /// 이 범위의 단어만 강조색으로 그린다 (문단 안에서 재생 중인 문장)
     var accented: Range<Int>?
@@ -32,7 +34,7 @@ struct SelectableWords: View {
     @State private var suppressTapUntil = Date.distantPast
 
     var body: some View {
-        WordFlowLayout(spacing: 5, lineSpacing: 4) {
+        WordFlowLayout(spacing: wordSpacing, lineSpacing: 4) {
             ForEach(Array(words.enumerated()), id: \.offset) { index, word in
                 Text(word)
                     .font(font)

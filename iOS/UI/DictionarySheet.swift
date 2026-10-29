@@ -10,6 +10,10 @@ struct LookupRequest: Identifiable, Equatable {
     let selection: String
     let sentence: String
     let sessionID: String?
+    /// 듣기 언어 (중국어면 `ChineseLookupSheet`를 연다)
+    var language: ListeningLanguage = .english
+    /// 들었던 문장의 한국어 번역 (이미 있으면 뜻 시트에 함께 보여 준다)
+    var sentenceKorean: String? = nil
 }
 
 /// 사전 결과 카드 (PRD F3, F3-1)

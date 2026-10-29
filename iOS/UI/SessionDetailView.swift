@@ -18,6 +18,8 @@ struct SessionDetailView: View {
     @State private var translationError: String?
     @State private var lookup: LookupRequest?
     @State private var selectingWords = false
+    /// 이 기록의 듣기 언어 (`<id>-meta.json`, 예전 기록은 영어)
+    @State private var language: ListeningLanguage = .english
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,6 +38,7 @@ struct SessionDetailView: View {
                             ParagraphCard(paragraph: paragraph,
                                           accented: accented(in: paragraph),
                                           highlighted: highlight(paragraph),
+                                          language: language,
                                           translation: model.autoTranslate ? translation(of: paragraph) : nil,
                                           onTapWord: { word in tap(paragraph.positions[word]) },
                                           onSelectWords: { range in select(range, in: paragraph) },
@@ -61,7 +64,7 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(Self.titleLabel(session.date))
+                Text(Self.titleLabel(session.date) + (language == .mandarin ? " · 中" : ""))
                     .font(.footnote.weight(.semibold))
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -80,7 +83,11 @@ struct SessionDetailView: View {
         .onDisappear { player.stop() }
         .onChange(of: model.autoTranslate) { _, on in if on { translate(rows) } }
         .sheet(item: $lookup) { request in
-            DictionarySheet(request: request, dictionary: model.dictionary, notes: model.notes)
+            if request.language == .mandarin {
+                ChineseLookupSheet(request: request, dictionary: model.dictionary, notes: model.notes)
+            } else {
+                DictionarySheet(request: request, dictionary: model.dictionary, notes: model.notes)
+            }
         }
     }
 
@@ -90,7 +97,7 @@ struct SessionDetailView: View {
     private var toolRow: some View {
         HStack(spacing: 8) {
             TranslateToggleButton(isOn: model.autoTranslate) { model.setAutoTranslate(!model.autoTranslate) }
-            Text("문장 누르기 = 다시 듣기 · 단어 길게 누르기 = 사전")
+            Text(language == .mandarin ? "문장 누르기 = 다시 듣기 · 단어 길게 누르기 = 뜻" : "문장 누르기 = 다시 듣기 · 단어 길게 누르기 = 사전")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -137,11 +144,13 @@ struct SessionDetailView: View {
         guard let csv = session.csvURL,
               let content = try? String(contentsOf: csv, encoding: .utf8) else { return }
         rows = SegmentLogCSV.parse(content)
+        language = SessionArchive.loadLanguage(id: session.id)
         translations = SessionArchive.loadTranslations(id: session.id)
         let items = rows.map {
             PlaybackRange.Item(index: $0.index, start: $0.start, end: $0.end, endsSentence: $0.endsSentence)
         }
-        paragraphs = ParagraphGrouping.group(items).map { Paragraph(units: $0, rows: rows) }
+        let lang = self.language
+        paragraphs = ParagraphGrouping.group(items).map { Paragraph(units: $0, rows: rows, language: lang) }
         player.setSource(url: session.audioURL, items: items)
         if model.autoTranslate { translate(rows) }
     }
@@ -179,7 +188,7 @@ struct SessionDetailView: View {
         translationError = nil
         Task { @MainActor in
             do {
-                let results = try await model.translator.translate(pending.map(\.text))
+                let results = try await model.translator.translate(pending.map(\.text), source: language.deeplSourceCode)
                 // 실시간 화면 등에서 그사이 저장한 번역과 합친다
                 var merged = SessionArchive.loadTranslations(id: session.id).merging(translations) { _, mine in mine }
                 for (id, text) in zip(ids, results) { merged[id] = text }
@@ -205,10 +214,12 @@ struct SessionDetailView: View {
     private func select(_ range: ClosedRange<Int>, in paragraph: Paragraph) {
         guard range.upperBound < paragraph.words.count else { return }
         let units = paragraph.positions[range.lowerBound]...paragraph.positions[range.upperBound]
+        let korean = units.compactMap { translations[rows[$0].index] }
         lookup = LookupRequest(unitKey: unitKey(paragraph), range: range,
-                               selection: paragraph.words[range].joined(separator: " "),
-                               sentence: units.map { rows[$0].text }.joined(separator: " "),
-                               sessionID: session.id)
+                               selection: TextTokens.join(paragraph.words[range], language: language),
+                               sentence: units.map { rows[$0].text }.joined(separator: language.separator),
+                               sessionID: session.id, language: language,
+                               sentenceKorean: korean.count == units.count ? korean.joined(separator: " ") : nil)
     }
 }
 
@@ -223,13 +234,14 @@ private struct Paragraph: Identifiable {
     /// 마지막 문장이 다음 기록으로 이어지는지 (… 표시)
     let continues: Bool
 
-    init(units: Range<Int>, rows: [SegmentLogCSV.Row]) {
+    init(units: Range<Int>, rows: [SegmentLogCSV.Row], language: ListeningLanguage) {
         self.units = units
         var words: [String] = []
         var positions: [Int] = []
         for position in units {
-            for word in rows[position].text.split(separator: " ") {
-                words.append(String(word))
+            // 영어는 띄어쓰기, 중국어는 단어 나누기 (CSV에는 글만 저장되어 있어 여기서 나눈다)
+            for word in TextTokens.split(rows[position].text, language: language) {
+                words.append(word)
                 positions.append(position)
             }
         }
@@ -244,6 +256,7 @@ private struct ParagraphCard: View {
     let paragraph: Paragraph
     let accented: Range<Int>?
     let highlighted: ClosedRange<Int>?
+    let language: ListeningLanguage
     let translation: String?
     let onTapWord: (Int) -> Void
     let onSelectWords: (ClosedRange<Int>) -> Void
@@ -252,6 +265,8 @@ private struct ParagraphCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SelectableWords(words: paragraph.words,
+                            font: language == .mandarin ? .title3 : .system(.title3, design: .serif),
+                            wordSpacing: language == .mandarin ? 0 : 5,
                             accented: accented,
                             highlighted: highlighted,
                             trailing: paragraph.continues ? "…" : nil,

@@ -45,7 +45,11 @@ struct LiveTranscriptView: View {
         .onChange(of: model.lastAudioURL) { _, _ in syncPlayer() }
         .onDisappear { player.stop() }
         .sheet(item: $lookup) { request in
-            DictionarySheet(request: request, dictionary: model.dictionary, notes: model.notes)
+            if request.language == .mandarin {
+                ChineseLookupSheet(request: request, dictionary: model.dictionary, notes: model.notes)
+            } else {
+                DictionarySheet(request: request, dictionary: model.dictionary, notes: model.notes)
+            }
         }
     }
 
@@ -56,6 +60,8 @@ struct LiveTranscriptView: View {
                 TranslateToggleButton(isOn: model.autoTranslate) { model.setAutoTranslate(!model.autoTranslate) }
 
                 Spacer(minLength: 4)
+
+                languageChip
 
                 Button {
                     model.cycleEngine()
@@ -97,14 +103,39 @@ struct LiveTranscriptView: View {
         .padding(.bottom, 4)
     }
 
+    /// 듣기 언어 칩 (EN 영어 ⇄ / 中 중국어 ⇄). 녹음 중에는 흐리게 표시하고, 누르면 바꿀 수 없다고 안내한다.
+    private var languageChip: some View {
+        let busy = model.isRecording || model.isFinishing
+        let language = busy ? model.sessionLanguage : settings.listeningLanguage
+        let mandarin = language == .mandarin
+        return Button {
+            model.setListeningLanguage(mandarin ? .english : .mandarin)
+        } label: {
+            Text(mandarin ? "中 중국어 ⇄" : "EN 영어 ⇄")
+                .font(.caption.weight(.bold))
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .foregroundStyle(mandarin ? Color.white : Color.primary)
+                .background(Capsule().fill(mandarin ? Color.mandarinRed : Color(.systemBackground)))
+                .overlay(Capsule().strokeBorder(mandarin ? Color.clear : Color(.separator)))
+                .opacity(busy ? 0.45 : 1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("듣기 언어 \(language.label). 눌러서 바꾸기")
+    }
+
     private var statusLine: String {
         let source = model.currentSource.label
         if model.isRecording {
             let translate = model.autoTranslate ? " · 번역 켜짐" : ""
-            return "● 녹음 중 \(Self.format(model.timeline)) · \(source) 마이크\(translate)"
+            let language = model.sessionLanguage == .mandarin ? " · 중국어" : ""
+            return "● 녹음 중 \(Self.format(model.timeline)) · \(source) 마이크\(language)\(translate)"
         }
         if model.isFinishing { return "마무리 중…" }
         let watch = model.watchReachable ? "Watch 연결됨" : "Watch 연결 안 됨"
+        if settings.listeningLanguage == .mandarin {
+            return "대기 중 · 듣기 언어 중국어(간체) · \(watch)"
+        }
         return "대기 중 · 녹음 버튼을 누른 기기의 마이크로 녹음 · \(watch)"
     }
 
@@ -113,7 +144,9 @@ struct LiveTranscriptView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if model.units.isEmpty && model.openText.isEmpty {
-                        Text("녹음을 시작하면 들린 영어가 여기에 실시간으로 표시됩니다.\n단어를 길게 누르면 바로 사전을 찾고, 녹음을 마친 뒤 문장을 누르면 그 구간을 다시 듣습니다.")
+                        Text(settings.listeningLanguage == .mandarin
+                             ? "녹음을 시작하면 들린 중국어가 여기에 실시간으로 표시됩니다.\n단어를 길게 누르면 병음과 뜻이 나오고, 녹음을 마친 뒤 문장을 누르면 그 구간을 다시 듣습니다."
+                             : "녹음을 시작하면 들린 영어가 여기에 실시간으로 표시됩니다.\n단어를 길게 누르면 바로 사전을 찾고, 녹음을 마친 뒤 문장을 누르면 그 구간을 다시 듣습니다.")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
@@ -132,7 +165,7 @@ struct LiveTranscriptView: View {
                     }
                     if !model.openText.isEmpty {
                         Text(model.openText)
-                            .font(.system(.title3, design: .serif))
+                            .font(model.sessionLanguage == .mandarin ? .title3 : .system(.title3, design: .serif))
                             .foregroundStyle(.secondary)
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -225,8 +258,9 @@ struct LiveTranscriptView: View {
         let words = UnitRow.words(of: unit)
         guard range.upperBound < words.count else { return }
         lookup = LookupRequest(unitKey: unitKey(unit), range: range,
-                               selection: words[range].joined(separator: " "),
-                               sentence: unit.text, sessionID: model.currentSessionID)
+                               selection: TextTokens.join(words[range], language: unit.language),
+                               sentence: unit.text, sessionID: model.currentSessionID,
+                               language: unit.language, sentenceKorean: model.translations[unit.index])
     }
 
     /// 무료 계정 설치가 24시간 안에 만료되는지
@@ -256,13 +290,16 @@ private struct UnitRow: View {
     var onSelectWords: ((ClosedRange<Int>) -> Void)? = nil
     var onSelectingChange: ((Bool) -> Void)? = nil
 
+    /// 화면에 놓을 단어 (영어는 띄어쓰기, 중국어는 단어 나누기 — `TextTokens`)
     static func words(of unit: CommittedUnit) -> [String] {
-        unit.text.split(separator: " ").map(String.init)
+        TextTokens.split(unit.text, language: unit.language)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             SelectableWords(words: Self.words(of: unit),
+                            font: unit.language == .mandarin ? .title3 : .system(.title3, design: .serif),
+                            wordSpacing: unit.language == .mandarin ? 0 : 5,
                             color: playState == .none ? .primary : .lcAccent,
                             highlighted: highlighted,
                             trailing: unit.continues ? "…" : nil,

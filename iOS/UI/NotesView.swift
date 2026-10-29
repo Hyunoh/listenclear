@@ -54,12 +54,23 @@ struct NotesView: View {
 private struct NoteRow: View {
     let item: NoteItem
     let onDelete: () -> Void
+    @State private var browser: BrowserPage?
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if item.isMandarin {
+                        Text("中")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 5)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(Color.mandarinRed.opacity(0.15)))
+                            .foregroundStyle(Color.mandarinRed)
+                    }
                     Text(item.expression).font(.headline)
+                    if let pinyin = item.pinyin, !pinyin.isEmpty {
+                        Text(pinyin).font(.subheadline).foregroundStyle(Color.lcAccent)
+                    }
                     if let pos = item.partOfSpeech { Text(pos).font(.caption.italic()).foregroundStyle(.secondary) }
                     if item.source == .ai {
                         Text("AI").font(.caption2.bold()).foregroundStyle(.orange)
@@ -71,10 +82,19 @@ private struct NoteRow: View {
                 Text(item.definition).font(.subheadline)
                 if !item.heardSentence.isEmpty {
                     Text("“\(item.heardSentence)”")
-                        .font(.system(.footnote, design: .serif))
-                        .italic()
+                        .font(item.isMandarin ? .footnote : .system(.footnote, design: .serif))
+                        .italic(!item.isMandarin)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                }
+                if item.isMandarin {
+                    HStack(spacing: 8) {
+                        Text("출처: \(item.source.label)").font(.caption2).foregroundStyle(.secondary)
+                        Button("네이버 사전") { browser = BrowserPage(url: NaverZhParser.searchURL(item.expression)) }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.naverGreen)
+                            .buttonStyle(.borderless)
+                    }
                 }
             }
             Spacer(minLength: 4)
@@ -85,5 +105,8 @@ private struct NoteRow: View {
             .accessibilityLabel("\(item.expression) 삭제")
         }
         .padding(.vertical, 2)
+        .sheet(item: $browser) { page in
+            SafariView(url: page.url).ignoresSafeArea()
+        }
     }
 }
