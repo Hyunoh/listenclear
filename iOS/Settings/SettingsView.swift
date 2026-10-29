@@ -75,7 +75,10 @@ struct SettingsView: View {
                             Text("최대 시간 \(Int(settings.customMaxSec))초")
                             Slider(value: $settings.customMaxSec, in: 2...15, step: 1)
                         }
-                        Stepper("최대 단어 수 \(settings.customMaxWords)단어", value: $settings.customMaxWords, in: 6...40)
+                        Stepper(settings.listeningLanguage == .mandarin
+                                ? "최대 길이 \(settings.customMaxWords)단어 (중국어 \(Int((Double(settings.customMaxWords) * 1.5).rounded()))자)"
+                                : "최대 단어 수 \(settings.customMaxWords)단어",
+                                value: $settings.customMaxWords, in: 6...40)
                     } else {
                         Text(settings.segmentConfig.summary(for: settings.listeningLanguage)).foregroundStyle(.secondary)
                     }

@@ -64,7 +64,9 @@ final class NaverZhWebFetcher: NSObject, WKNavigationDelegate {
         while continuation != nil { try? await Task.sleep(nanoseconds: 200_000_000) }
         currentQuery = query
         lastProbe = ""
-        let webView = self.webView ?? makeWebView()
+        // 네이버 주소는 `#/search?query=` 뒷부분만 달라서, 같은 웹 화면을 다시 쓰면 앞 단어의 결과가
+        // 잠깐 남아 그것을 읽을 수 있다 → 요청마다 새 웹 화면을 만든다.
+        let webView = makeWebView()
         self.webView = webView
         return await withCheckedContinuation { continuation in
             self.continuation = continuation

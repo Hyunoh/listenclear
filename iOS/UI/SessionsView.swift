@@ -57,6 +57,7 @@ struct SessionsView: View {
             try? FileManager.default.removeItem(at: item.audioURL)
             if let csv = item.csvURL { try? FileManager.default.removeItem(at: csv) }
             try? FileManager.default.removeItem(at: SessionArchive.translationURL(for: item.id))
+            try? FileManager.default.removeItem(at: SessionArchive.metaURL(for: item.id))
         }
         reload()
     }

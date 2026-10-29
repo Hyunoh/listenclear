@@ -69,6 +69,8 @@ final class DictionaryService {
 
     /// 중국어 단어 뜻: ① 네이버 중국어사전(보이지 않는 웹 화면으로 읽기) → ② 없으면 DeepL 한국어 뜻 + 기기에서 계산한 병음.
     /// 같은 단어는 앱 실행 중 한 번만 찾는다.
+    /// 캐시를 여러 곳(뜻 시트·Watch)에서 동시에 고치지 않도록 메인 스레드에서 실행한다.
+    @MainActor
     func lookupChinese(_ selection: String) async -> ChineseResult {
         let query = TextTokens.mandarinQuery(selection)
         if let cached = chineseCache[query] { return ChineseResult(entry: cached) }
