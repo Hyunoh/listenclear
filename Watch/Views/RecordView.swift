@@ -1,7 +1,7 @@
 import SwiftUI
 import ListenCore
 
-/// Watch 화면: 받아쓴 영어(written English)를 최대한 많이 보여 준다.
+/// Watch 화면: 받아쓴 영어(written English) 또는 중국어를 최대한 많이 보여 준다.
 /// - 상단 행(시계와 같은 줄): 왼쪽 = 연속 번역 켜기/끄기(켜지면 하늘색), 오른쪽 = 인식 엔진 전환 버튼
 /// - 하단: 녹음 시간 + 작은 녹음/정지 버튼
 /// - 문장을 누르면 단어를 골라 뜻(품사·뜻 1~2개)을 보고 노트에 저장할 수 있다
@@ -18,7 +18,12 @@ struct RecordView: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { translateButton }
-                    ToolbarItem(placement: .topBarTrailing) { engineButton }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        HStack(spacing: 4) {
+                            if model.language == .mandarin { languageBadge }
+                            engineButton
+                        }
+                    }
                     ToolbarItemGroup(placement: .bottomBar) {
                         elapsed
                         recordButton
@@ -40,6 +45,17 @@ struct RecordView: View {
                 .background(Capsule().fill(model.showTranslation ? Color.cyan : Color.clear))
         }
         .accessibilityLabel(model.showTranslation ? "연속 번역 끄기" : "연속 번역 켜기")
+    }
+
+    /// 듣기 언어가 중국어일 때 ‘中’ 표시 (iPhone 설정을 따른다)
+    private var languageBadge: some View {
+        Text("中")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Color(red: 1, green: 0.54, blue: 0.5))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color(red: 0.35, green: 0.11, blue: 0.10)))
+            .accessibilityLabel("듣기 언어 중국어")
     }
 
     private var engineButton: some View {
@@ -88,7 +104,9 @@ struct RecordView: View {
                         Text(notice).font(.system(size: 11)).foregroundStyle(.yellow)
                     }
                     if model.units.isEmpty && model.interim.isEmpty && model.notice == nil {
-                        Text("아래 마이크 버튼을 누르면 들린 영어가 여기에 표시됩니다.")
+                        Text(model.language == .mandarin
+                             ? "아래 마이크 버튼을 누르면 들린 중국어가 여기에 표시됩니다."
+                             : "아래 마이크 버튼을 누르면 들린 영어가 여기에 표시됩니다.")
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                     }

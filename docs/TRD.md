@@ -461,6 +461,36 @@ final class SegmentPolicy {
 - ‘Watch 앱을 열면 바로 녹음’(iPhone 설정, `AppSettings.watchAutoRecord`, 기본 꺼짐): `SessionStatePayload.autoRecordOnOpen`과 applicationContext로 Watch에 전달·저장한다. Watch는 화면 상태가 백그라운드 → 활성이거나 이번 실행의 첫 활성화일 때만 녹음을 시작하고, 손목 들기(비활성 → 활성)는 제외한다.
 - 두 번 탭(watchOS 11 이상): 녹음 버튼에 `handGestureShortcut(.primaryAction)`. 아내 Watch(watchOS 10.6.2)는 컴플리케이션만 해당되며, 한 빌드가 OS 버전에 따라 자동으로 나뉜다.
 
+## 11.6 중국어 듣기 모드 (2026-10-29, PRD F10)
+- **언어 구조:** ListenCore `ListeningLanguage { english, mandarin }`이 언어별 값을 가진다.
+  - Deepgram `en`/`zh`(Nova-3 보통화 간체), Apple 로캘 `en-US`/`zh-CN`, DeepL 원문 `EN`/`ZH`
+  - 단어 잇기 문자 `" "`/`""`, 강제 분할 접속사, 길이 기준(영어 단어 수 / 중국어 글자 수)
+  - 설정 `AppSettings.listeningLanguage`. `AppModel.startSession`에서 `sessionLanguage`로 고정하고, 녹음 중 변경은 `setListeningLanguage`가 막는다.
+  - `EngineRouter.language` → `DeepgramEngine.query(language:)`, `AppleSpeechEngine(language:)`
+  - Watch에는 `SessionStatePayload.listeningLanguage`로 알린다(녹음 중이면 세션 언어, 아니면 설정값).
+- **발화 구분:** 영어 기본값은 그대로다. `SegmentPolicy(config:language:)`.
+  - `TimedWord`가 `。？！`(문장 끝)과 `，、；：`(쉼표)를 인식한다.
+  - `maxWords`·`minWords`·`clauseMinWords`는 중국어일 때 글자 수와 비교한다.
+  - 중국어 프리셋(빠름 18자 / 균형 40자·쉼표 24자 / 완결 55자, 사용자 지정은 단어 수 × 1.5)은 실기기에서 조정할 시작값이다.
+  - `CommittedUnit.text`는 언어별 잇기 문자로 잇는다.
+- **단어 나누기:** `TextTokens.split`
+  - 영어는 띄어쓰기로 나눈다.
+  - 중국어는 `NLTokenizer(.word, simplifiedChinese)`로 나누고, 문장부호는 앞 단어에 붙여 이으면 원문과 같게 한다.
+  - 실시간·기록 문단·Watch 단어 버튼이 공통으로 쓴다. 기록 CSV에는 글만 있으므로 열 때 다시 나눈다.
+- **기록:** `<id>-meta.json`에 언어를 저장한다(없으면 영어). 기록 상세는 그 언어로 단어를 나누고 번역한다.
+- **중국어 뜻:** `DictionaryService.lookupChinese`
+  1. `NaverZhWebFetcher`가 보이지 않는 WKWebView로 `https://zh.dict.naver.com/#/search?query=`를 연다(Thesaurus와 같은 방식).
+  2. 0.5초마다 `.component_keyword .row` 등 후보 선택자로 표제어·병음·뜻(품사)을 JSON으로 읽고, 15초가 지나면 포기한다.
+  3. `NaverZhParser`가 해석한다: 검색어와 같은 표제어 우선, 뜻 중복 제거, 최대 3개.
+  4. 실패하면 `Pinyin.of`(CFStringTransform)와 DeepL `ZH→KO` 뜻으로 대신하고(`DictionarySource.deepl`), 실패 이유를 뜻 시트에 작게 표시한다(진단용).
+  - **네이버 화면 구조가 바뀌면 JS 선택자를 고쳐야 한다.**
+- **화면:**
+  - `ChineseLookupSheet`: 출처 칩, 단어·병음, 뜻 카드, 문장 번역, 노트 저장, 앱 안 브라우저
+  - 언어 칩, 설정 분할 버튼
+  - 노트 `中` 배지
+  - Watch `中` 표시와 `LookupResultPayload.pinyin`
+- **노트:** `NoteItem.language`·`pinyin`은 선택 필드라 기존 노트와 호환된다. `NoteStore.englishItems`만 퀴즈에 쓴다.
+
 ## 12. 보안·개인정보
 - API 키는 Keychain에만 저장하고 로그·크래시 리포트에 남기지 않는다. 설정 화면에는 마지막 4자리만 보인다.
 - 클라우드로 보내는 데이터: 선택한 STT 엔진에는 오디오, 번역·LLM 제공자에는 해당 문장·표현만 보낸다.

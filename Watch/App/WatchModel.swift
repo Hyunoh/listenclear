@@ -30,6 +30,8 @@ final class WatchModel: ObservableObject {
     /// 연속 번역 (번역 버튼으로 켜고 끔): 켜져 있는 동안 모든 문장 아래에 한국어 번역을 보여 준다.
     /// 끌 때까지 유지되며, 앱을 다시 실행해도 기억한다.
     @Published private(set) var showTranslation = false
+    /// 듣기 언어 (iPhone 설정을 따른다). 중국어면 단어 나누기·뜻 보기를 중국어 방식으로 한다.
+    @Published private(set) var language: ListeningLanguage = .english
     /// 단어 뜻 찾기 (PRD F3-2): 지금 보고 있는 단어와 iPhone이 보내 준 결과
     @Published private(set) var lookup: WatchLookup?
 
@@ -52,11 +54,13 @@ final class WatchModel: ObservableObject {
         static let eventLog = "watch.eventLog"
         static let translateMode = "watch.translateMode"
         static let autoRecordOnOpen = "watch.autoRecordOnOpen"
+        static let listeningLanguage = "watch.listeningLanguage"
     }
 
     init() {
         eventLog = defaults.stringArray(forKey: Key.eventLog) ?? []
         showTranslation = defaults.bool(forKey: Key.translateMode)
+        language = ListeningLanguage(rawValue: defaults.string(forKey: Key.listeningLanguage) ?? "") ?? .english
         // 컴플리케이션·제어 센터 버튼으로 열린 신호는 모두 이 알림으로 모인다 (QuickStart)
         quickStartObserver = NotificationCenter.default.addObserver(forName: QuickStart.notification, object: nil,
                                                                     queue: .main) { [weak self] note in
@@ -377,6 +381,10 @@ final class WatchModel: ObservableObject {
                 log(mode ? "번역 켬 (iPhone)" : "번역 끔 (iPhone)")
             }
             if let auto = state.autoRecordOnOpen { defaults.set(auto, forKey: Key.autoRecordOnOpen) }
+            if let lang = state.listeningLanguage, lang != language {
+                language = lang
+                defaults.set(lang.rawValue, forKey: Key.listeningLanguage)
+            }
             if let text = state.notice, text != notice { notice = text }
             // iPhone에서 세션을 멈췄으면 Watch 녹음도 멈춘다.
             // 단, 지난번 저장 상태나 iPhone이 이번 시작 요청을 처리하기 전의 상태는 무시한다 (빠른 실행 직후 꺼짐 방지)

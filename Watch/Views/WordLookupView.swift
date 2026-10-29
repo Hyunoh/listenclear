@@ -28,8 +28,11 @@ struct WordLookupView: View {
         .onDisappear { model.closeLookup() }
     }
 
+    /// 영어는 띄어쓰기, 중국어는 단어 나누기 (중국어는 문장부호를 떼고 보여 준다)
     private var words: [String] {
-        sentence.split(separator: " ").map(String.init)
+        let tokens = TextTokens.split(sentence, language: model.language)
+        guard model.language == .mandarin else { return tokens }
+        return tokens.map(TextTokens.mandarinQuery).filter { !$0.isEmpty }
     }
 
     private var wordPicker: some View {
@@ -39,7 +42,7 @@ struct WordLookupView: View {
                 WordFlowLayout(spacing: 4, lineSpacing: 4) {
                     ForEach(Array(words.enumerated()), id: \.offset) { _, word in
                         Button {
-                            let query = LookupText.normalize(word)
+                            let query = model.language == .mandarin ? TextTokens.mandarinQuery(word) : LookupText.normalize(word)
                             if !query.isEmpty { model.lookUp(query, in: sentence) }
                         } label: {
                             Text(word)
@@ -67,7 +70,10 @@ private struct DefinitionCard: View {
                 if let result = lookup.result, result.error == nil {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(result.headword).font(.system(size: 18, weight: .bold))
-                        if let pos = result.partOfSpeech {
+                        if let pinyin = result.pinyin, !pinyin.isEmpty {
+                            // 중국어: 병음 (품사는 뜻마다 앞에 붙어 온다)
+                            Text(pinyin).font(.system(size: 13)).foregroundStyle(.cyan)
+                        } else if let pos = result.partOfSpeech {
                             Text(pos).font(.system(size: 12).italic()).foregroundStyle(.secondary)
                         }
                     }
