@@ -157,8 +157,11 @@ public struct SessionStatePayload: Codable, Equatable, Sendable {
     public var autoRecordOnOpen: Bool?
     /// iPhone이 마지막으로 처리한 Watch 녹음 시작 요청 번호 (`SessionStartPayload.requestID`)
     public var startRequestID: String?
+    /// 듣기 언어 (iPhone 설정이 기준). 이전 버전 iPhone이 보내면 nil = 영어.
+    public var listeningLanguage: ListeningLanguage?
     public init(isRecording: Bool, engine: EngineKind, inputSource: InputSource, preset: String, notice: String? = nil,
-                translateMode: Bool? = nil, autoRecordOnOpen: Bool? = nil, startRequestID: String? = nil) {
+                translateMode: Bool? = nil, autoRecordOnOpen: Bool? = nil, startRequestID: String? = nil,
+                listeningLanguage: ListeningLanguage? = nil) {
         self.isRecording = isRecording
         self.engine = engine
         self.inputSource = inputSource
@@ -167,6 +170,7 @@ public struct SessionStatePayload: Codable, Equatable, Sendable {
         self.translateMode = translateMode
         self.autoRecordOnOpen = autoRecordOnOpen
         self.startRequestID = startRequestID
+        self.listeningLanguage = listeningLanguage
     }
 }
 
@@ -253,9 +257,11 @@ public struct LookupResultPayload: Codable, Equatable, Sendable {
     public var error: String?
     /// 노트에 저장됨
     public var saved: Bool
+    /// 중국어 병음 (중국어 듣기 모드)
+    public var pinyin: String?
 
     public init(id: Int, headword: String, partOfSpeech: String?, senses: [Sense], source: String?,
-                error: String? = nil, saved: Bool = false) {
+                error: String? = nil, saved: Bool = false, pinyin: String? = nil) {
         self.id = id
         self.headword = headword
         self.partOfSpeech = partOfSpeech
@@ -263,16 +269,18 @@ public struct LookupResultPayload: Codable, Equatable, Sendable {
         self.source = source
         self.error = error
         self.saved = saved
+        self.pinyin = pinyin
     }
 
     /// 사전 결과 → Watch 카드 (앞쪽 뜻 2개, 각 120자 이내)
     public static func make(id: Int, entry: DictionaryEntry, saved: Bool = false) -> LookupResultPayload {
-        let senses = entry.senses.prefix(2).map {
-            Sense(definition: $0.definition.count > 120 ? String($0.definition.prefix(119)) + "…" : $0.definition,
-                  korean: $0.korean)
+        let senses = entry.senses.prefix(2).map { sense -> Sense in
+            // 중국어 사전은 뜻마다 품사가 있다 → "동사 · 포장하다"
+            let text = sense.partOfSpeech.map { "\($0) · \(sense.definition)" } ?? sense.definition
+            return Sense(definition: text.count > 120 ? String(text.prefix(119)) + "…" : text, korean: sense.korean)
         }
         return LookupResultPayload(id: id, headword: entry.headword, partOfSpeech: entry.partOfSpeech,
-                                   senses: Array(senses), source: entry.source.label, saved: saved)
+                                   senses: Array(senses), source: entry.source.label, saved: saved, pinyin: entry.pinyin)
     }
 }
 

@@ -14,17 +14,18 @@ public struct TimedWord: Equatable, Sendable {
 
     private var trimmedTail: Substring {
         var s = Substring(text)
-        while let last = s.last, "\"')]”’".contains(last) { s = s.dropLast() }
+        while let last = s.last, "\"')]”’」』）》".contains(last) { s = s.dropLast() }
         return s
     }
-    /// `. ? ! …` 로 끝나는지
+    /// `. ? ! …` (중국어 `。？！`) 로 끝나는지
     public var endsSentence: Bool {
         guard let last = trimmedTail.last else { return false }
-        return ".?!…".contains(last)
+        return ".?!…。？！".contains(last)
     }
+    /// `, ; :` (중국어 `，、；：`) 로 끝나는지
     public var endsWithComma: Bool {
         guard let last = trimmedTail.last else { return false }
-        return ",;:".contains(last)
+        return ",;:，、；：".contains(last)
     }
     /// 소문자, 영문자와 아포스트로피만 남긴 형태
     public var normalized: String {
@@ -97,8 +98,34 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
         }
     }
 
+    /// 중국어 프리셋: 길이 기준이 글자 수다(영어 1단어 ≈ 중국어 1.5자로 잡음, 2026-10-29 시작값 — 실기기에서 조정).
+    public static let mandarinFast = SegmentPolicyConfig(pauseSec: 1.0, maxSec: 4, maxWords: 18, clauseMinWords: 10)
+    public static let mandarinBalanced = SegmentPolicyConfig(pauseSec: 2.0, maxSec: 9, maxWords: 40, clauseMinWords: 24)
+    public static let mandarinComplete = SegmentPolicyConfig(pauseSec: 2.5, maxSec: 12, maxWords: 55, clauseMinWords: 32)
+
+    /// 듣기 언어에 맞는 프리셋. 영어는 `preset(_:custom:)`과 같다.
+    public static func preset(_ preset: SegmentPreset, custom: SegmentPolicyConfig? = nil,
+                              language: ListeningLanguage) -> SegmentPolicyConfig {
+        guard language == .mandarin else { return self.preset(preset, custom: custom) }
+        switch preset {
+        case .fast: return .mandarinFast
+        case .balanced: return .mandarinBalanced
+        case .complete: return .mandarinComplete
+        case .custom:
+            guard let custom else { return .mandarinBalanced }
+            var config = custom
+            config.maxWords = Int((Double(custom.maxWords) * 1.5).rounded())
+            config.clauseMinWords = Int((Double(custom.clauseMinWords) * 1.5).rounded())
+            return config
+        }
+    }
+
     public var summary: String {
         "쉼 \(Self.fmt(pauseSec))초 · \(Self.fmt(maxSec))초 · \(maxWords)단어"
+    }
+
+    public func summary(for language: ListeningLanguage) -> String {
+        language == .mandarin ? "쉼 \(Self.fmt(pauseSec))초 · \(Self.fmt(maxSec))초 · \(maxWords)자" : summary
     }
     private static func fmt(_ v: Double) -> String {
         v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
@@ -132,8 +159,10 @@ public struct CommittedUnit: Equatable, Sendable, Identifiable {
     /// 마지막 단어가 끝난 시점부터 확정까지 걸린 시간(ms)
     public var speechEndToCommitMs: Int
     public var config: SegmentPolicyConfig
+    /// 듣기 언어 (중국어는 단어를 띄어쓰기 없이 잇는다)
+    public var language: ListeningLanguage = .english
 
-    public var text: String { words.map(\.text).joined(separator: " ") }
+    public var text: String { words.map(\.text).joined(separator: language.separator) }
     public var start: Double { words.first?.start ?? 0 }
     public var end: Double { words.last?.end ?? 0 }
     public var duration: Double { end - start }
@@ -148,12 +177,12 @@ public struct CommittedUnit: Equatable, Sendable, Identifiable {
 ///   `silentSince`는 무음이 시작된 타임라인 시각이고, 말소리가 있으면 nil이다.
 /// - 설정 변경은 다음 단위부터 적용된다.
 public final class SegmentPolicy {
-    public static let splitConjunctions: Set<String> = [
-        "and", "but", "so", "because", "which", "that", "when", "if", "or",
-        "then", "while", "although", "though", "where", "since", "unless"
-    ]
+    /// 영어 접속사 (언어별 목록은 `ListeningLanguage.splitConjunctions`)
+    public static let splitConjunctions: Set<String> = ListeningLanguage.english.splitConjunctions
 
     public private(set) var config: SegmentPolicyConfig
+    /// 듣기 언어. 길이 기준(영어 = 단어 수, 중국어 = 글자 수)과 단어 잇기에 쓴다.
+    public let language: ListeningLanguage
     private var pendingConfig: SegmentPolicyConfig?
     private var stable: [TimedWord] = []
     private var interim: [TimedWord] = []
@@ -161,9 +190,13 @@ public final class SegmentPolicy {
     private var nextIndex = 0
     private let overlapTolerance = 0.05
 
-    public init(config: SegmentPolicyConfig = .balanced) {
+    public init(config: SegmentPolicyConfig = .balanced, language: ListeningLanguage = .english) {
         self.config = config
+        self.language = language
     }
+
+    /// 단위 길이 (영어는 단어 수 그대로라 기존 동작과 같다)
+    private func length(_ words: ArraySlice<TimedWord>) -> Int { language.length(of: words) }
 
     /// 아직 확정되지 않은 단어 (화면의 흐린 글씨)
     public var openWords: [TimedWord] { stable + interim }
@@ -218,7 +251,7 @@ public final class SegmentPolicy {
         let c = config
 
         let gap: Double = silentSince.map { max(0, now - max($0, last.end)) } ?? 0
-        let longEnough = all.count >= c.minWords || gap >= c.soloPauseSec
+        let longEnough = length(all[...]) >= c.minWords || gap >= c.soloPauseSec
 
         // ① 문장부호 + 짧은 쉼
         if last.endsSentence, gap >= c.punctPauseSec, longEnough,
@@ -237,12 +270,12 @@ public final class SegmentPolicy {
                           now: now, speechEnd: all[n - 1].end)
         }
         // ④ 최대 길이 강제 분할
-        let overWords = all.count >= c.maxWords
+        let overWords = length(all[...]) >= c.maxWords
         let overTime = last.end - first.start >= c.maxSec
         guard overWords || overTime else { return nil }
         let agedInterim = interim.prefix { $0.end <= now - c.interimAgeSec }
         let committableCount = stable.count + agedInterim.count
-        guard committableCount >= c.minWords else { return nil }
+        guard length(all.prefix(committableCount)) >= c.minWords else { return nil }
         let n = splitCount(all: all, committableCount: committableCount)
         // 문장이 끝난 자리에서 나눴으면 이어짐 표시("…")를 붙이지 않는다
         return commit(count: n, reason: overWords ? .maxWords : .maxDuration,
@@ -254,12 +287,14 @@ public final class SegmentPolicy {
     func earlyBoundary(all: [TimedWord], now: Double) -> (Int, CommitReason)? {
         let c = config
         let agedInterim = interim.prefix { $0.end <= now - c.interimAgeSec }.count
+        var soFar = 0   // 앞에서부터 이 단어까지의 길이 (영어 = 단어 수, 중국어 = 글자 수)
         for i in 0..<(stable.count + agedInterim) where i + 1 < all.count {
             let count = i + 1
-            if c.commitOnSentenceEnd, all[i].endsSentence, count >= c.minWords {
+            soFar += language.length(of: [all[i]])
+            if c.commitOnSentenceEnd, all[i].endsSentence, soFar >= c.minWords {
                 return (count, .punctuation)
             }
-            if c.clauseMinWords > 0, all[i].endsWithComma, count >= c.clauseMinWords {
+            if c.clauseMinWords > 0, all[i].endsWithComma, soFar >= c.clauseMinWords {
                 return (count, .clause)
             }
         }
@@ -276,7 +311,7 @@ public final class SegmentPolicy {
         if let k = range.first(where: { all[$0 - 1].endsWithComma || all[$0 - 1].endsSentence }) {
             return k
         }
-        if let k = range.first(where: { Self.splitConjunctions.contains(all[$0].normalized) }) {
+        if let k = range.first(where: { language.splitConjunctions.contains(all[$0].normalized) }) {
             return k
         }
         return committableCount
@@ -295,7 +330,8 @@ public final class SegmentPolicy {
             reason: reason,
             continues: continues,
             speechEndToCommitMs: max(0, Int(((now - speechEnd) * 1000).rounded())),
-            config: config
+            config: config,
+            language: language
         )
         nextIndex += 1
         if let pendingConfig {

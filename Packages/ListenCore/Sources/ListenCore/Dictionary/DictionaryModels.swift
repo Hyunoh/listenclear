@@ -3,7 +3,16 @@ import Foundation
 /// 사전 결과 출처 (PRD F3: 출처를 구분해 표시)
 public enum DictionarySource: String, Codable, Sendable {
     case oxford, ai
-    public var label: String { self == .oxford ? "Oxford Learner's" : "AI 풀이" }
+    /// 중국어: 네이버 중국어사전 / 사전에 없어 DeepL 번역으로 대신함 (2026-10-29)
+    case naver, deepl
+    public var label: String {
+        switch self {
+        case .oxford: return "Oxford Learner's"
+        case .ai: return "AI 풀이"
+        case .naver: return "네이버 중국어사전"
+        case .deepl: return "DeepL 번역"
+        }
+    }
 }
 
 /// 뜻 하나
@@ -13,12 +22,15 @@ public struct DictionarySense: Codable, Equatable, Sendable, Identifiable {
     public var examples: [String]
     /// 한국어 뜻 (DeepL 번역 또는 AI 풀이)
     public var korean: String?
+    /// 뜻마다 품사가 다른 경우 (중국어 사전: 동사·명사·양사 …)
+    public var partOfSpeech: String?
 
-    public init(id: Int, definition: String, examples: [String], korean: String? = nil) {
+    public init(id: Int, definition: String, examples: [String], korean: String? = nil, partOfSpeech: String? = nil) {
         self.id = id
         self.definition = definition
         self.examples = examples
         self.korean = korean
+        self.partOfSpeech = partOfSpeech
     }
 }
 
@@ -34,9 +46,12 @@ public struct DictionaryEntry: Codable, Equatable, Sendable {
     public var pageURL: URL?
     /// AI 풀이: 들었던 문장에서 어떤 뜻으로 쓰였는지 (한국어)
     public var meaningInContext: String?
+    /// 중국어 병음 (성조 표시)
+    public var pinyin: String?
 
     public init(headword: String, partOfSpeech: String? = nil, phoneticBritish: String? = nil, phoneticAmerican: String? = nil,
-                senses: [DictionarySense], source: DictionarySource, pageURL: URL? = nil, meaningInContext: String? = nil) {
+                senses: [DictionarySense], source: DictionarySource, pageURL: URL? = nil, meaningInContext: String? = nil,
+                pinyin: String? = nil) {
         self.headword = headword
         self.partOfSpeech = partOfSpeech
         self.phoneticBritish = phoneticBritish
@@ -45,6 +60,7 @@ public struct DictionaryEntry: Codable, Equatable, Sendable {
         self.source = source
         self.pageURL = pageURL
         self.meaningInContext = meaningInContext
+        self.pinyin = pinyin
     }
 }
 
@@ -97,10 +113,17 @@ public struct NoteItem: Codable, Equatable, Sendable, Identifiable {
     public var sessionID: String?
     /// 동의어·반의어 문제 재료 (AI 키가 있을 때 저장 직후 만든다, 없으면 뜻 문제만)
     public var quiz: QuizMaterial?
+    /// 듣기 언어 (예전 노트는 nil = 영어). 퀴즈는 영어 노트만 출제한다.
+    public var language: ListeningLanguage?
+    /// 중국어 병음
+    public var pinyin: String?
+
+    /// 중국어 노트인지 (퀴즈 제외, 네이버 사전 버튼)
+    public var isMandarin: Bool { language == .mandarin }
 
     public init(id: UUID = UUID(), savedAt: Date = Date(), expression: String, partOfSpeech: String?, definition: String,
                 korean: String?, example: String?, heardSentence: String, source: DictionarySource, sessionID: String?,
-                quiz: QuizMaterial? = nil) {
+                quiz: QuizMaterial? = nil, language: ListeningLanguage? = nil, pinyin: String? = nil) {
         self.id = id
         self.savedAt = savedAt
         self.expression = expression
@@ -112,6 +135,8 @@ public struct NoteItem: Codable, Equatable, Sendable, Identifiable {
         self.source = source
         self.sessionID = sessionID
         self.quiz = quiz
+        self.language = language
+        self.pinyin = pinyin
     }
 }
 

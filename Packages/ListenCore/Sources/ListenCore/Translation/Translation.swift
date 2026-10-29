@@ -59,9 +59,10 @@ public enum DeepLAPI {
         /// 배열 항목 하나 = 결과 하나. 항목 안의 문장 나눔은 DeepL에 맡긴다.
         public var preserve_formatting = true
 
-        public init(text: [String], context: String?) {
+        public init(text: [String], context: String?, sourceLang: String = "EN") {
             self.text = text
             self.context = context
+            self.source_lang = sourceLang
         }
     }
 
@@ -72,12 +73,13 @@ public enum DeepLAPI {
 
     struct ErrorBody: Decodable { let message: String? }
 
-    public static func makeRequest(key: String, texts: [String], context: String?) throws -> URLRequest {
+    /// - sourceLang: 원문 언어 (영어 `EN`, 중국어 `ZH` — `ListeningLanguage.deeplSourceCode`)
+    public static func makeRequest(key: String, texts: [String], context: String?, sourceLang: String = "EN") throws -> URLRequest {
         var request = URLRequest(url: endpoint(forKey: key))
         request.httpMethod = "POST"
         request.setValue("DeepL-Auth-Key \(key.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(RequestBody(text: texts, context: context))
+        request.httpBody = try JSONEncoder().encode(RequestBody(text: texts, context: context, sourceLang: sourceLang))
         request.timeoutInterval = 20
         return request
     }
