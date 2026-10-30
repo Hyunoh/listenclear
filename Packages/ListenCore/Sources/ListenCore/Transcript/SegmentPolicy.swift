@@ -71,6 +71,12 @@ public struct SegmentPolicyConfig: Codable, Equatable, Sendable {
     /// 문장이 끝나고(. ? !) 다음 말이 이미 이어졌으면 쉼을 기다리지 않고 바로 확정한다
     /// (쉼 없이 말하는 사람에게서 확정이 늦어지는 문제 대응, Phase 0 실측)
     public var commitOnSentenceEnd: Bool = true
+    /// 음량 기준 쉼 판정이 엔진이 처리한 오디오 위치보다 앞설 수 있는 최대 시간.
+    /// 엔진 응답이 늦으면 다음 단어가 아직 도착하지 않았을 뿐인데 ‘쉼’으로 잘라 버린다
+    /// (2026-10-30 실측: 엔진이 약 2초 늦을 때 41개 단위 중 22개가 이렇게 잘렸고, 잘린 뒤 다음 말은 1초 안에 이어졌음).
+    public var maxEngineLeadSec: Double = 1.0
+    /// 엔진이 결과를 보내지 않을 때(실제 무음 등) 음량 기준 쉼을 엔진 때문에 더 기다리는 최대 시간
+    public var maxEngineWaitSec: Double = 1.5
     /// 이 단어 수 이상 이어진 뒤 쉼표가 나오고 다음 말이 이어졌으면 그 자리에서 확정한다 (0이면 사용 안 함)
     public var clauseMinWords: Int
 
@@ -228,9 +234,11 @@ public final class SegmentPolicy {
         interim = words.filter { $0.start >= boundary - overlapTolerance }
     }
 
-    public func evaluate(now: Double, silentSince: Double?) -> [CommittedUnit] {
+    /// - engineHeardUntil: 엔진이 처리를 마친 오디오 위치. 주면 음량 기준 쉼이 엔진보다 너무 앞서지 않게 한다
+    ///   (`maxEngineLeadSec`, 최대 `maxEngineWaitSec`까지 기다림). nil이면 `now` 그대로 쓴다.
+    public func evaluate(now: Double, silentSince: Double?, engineHeardUntil: Double? = nil) -> [CommittedUnit] {
         var committed: [CommittedUnit] = []
-        while let unit = evaluateOnce(now: now, silentSince: silentSince) {
+        while let unit = evaluateOnce(now: now, silentSince: silentSince, engineHeardUntil: engineHeardUntil) {
             committed.append(unit)
         }
         return committed
@@ -245,12 +253,14 @@ public final class SegmentPolicy {
 
     // MARK: - 판정
 
-    private func evaluateOnce(now: Double, silentSince: Double?) -> CommittedUnit? {
+    private func evaluateOnce(now: Double, silentSince: Double?, engineHeardUntil: Double?) -> CommittedUnit? {
         let all = openWords
         guard let first = all.first, let last = all.last else { return nil }
         let c = config
 
-        let gap: Double = silentSince.map { max(0, now - max($0, last.end)) } ?? 0
+        // 쉼을 재는 시계: 엔진이 들은 위치보다 최대 maxEngineLeadSec까지만 앞서고, 엔진을 maxEngineWaitSec 넘게 기다리지는 않는다
+        let pauseClock = engineHeardUntil.map { max(min(now, $0 + c.maxEngineLeadSec), now - c.maxEngineWaitSec) } ?? now
+        let gap: Double = silentSince.map { max(0, pauseClock - max($0, last.end)) } ?? 0
         let longEnough = length(all[...]) >= c.minWords || gap >= c.soloPauseSec
 
         // ① 문장부호 + 짧은 쉼

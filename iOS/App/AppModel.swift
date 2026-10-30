@@ -369,7 +369,8 @@ final class AppModel: ObservableObject {
             committed += policy.evaluate(now: engineHeardUntil, silentSince: lastEnd)
         }
         // ② 음량 기준 쉼(조용한 환경에서 더 빠름) + 최대 길이 강제 분할
-        committed += policy.evaluate(now: timeline, silentSince: silentSince)
+        //    엔진 응답이 늦을 때 아직 도착하지 않은 단어를 ‘쉼’으로 잘못 보지 않도록 엔진 처리 위치도 함께 넘긴다
+        committed += policy.evaluate(now: timeline, silentSince: silentSince, engineHeardUntil: engineHeardUntil)
         if !committed.isEmpty {
             units += committed
             if autoTranslate { translate(ids: committed.map(\.index)) }

@@ -286,4 +286,43 @@ final class SegmentPolicyTests: XCTestCase {
         let end = ws.last!.end
         XCTAssertEqual(policy.evaluate(now: end + 0.35, silentSince: end).map(\.reason), [.punctuation])
     }
+    // MARK: - 엔진 응답이 늦을 때 (2026-10-30 실측 CSV 재현)
+
+    func testLateEngineWordsAreNotCutAsPause() {
+        // 음량으로는 무음, 엔진은 마지막 단어 뒤 0.2초까지만 처리한 상태 → 2.5초가 지나도 ‘쉼’으로 자르지 않는다
+        let policy = SegmentPolicy(config: .balanced)
+        let first = words("you gotta just have a", from: 4.58)
+        policy.setInterim(first)
+        let end = first.last!.end
+        XCTAssertTrue(policy.evaluate(now: end + 2.5, silentSince: end, engineHeardUntil: end + 0.2).isEmpty,
+                      "엔진이 아직 듣지 못한 구간을 쉼으로 보지 않는다")
+        // 늦게 도착한 다음 말이 같은 단위로 이어진다
+        let rest = words("little bit of a banana when", from: end + 0.1)
+        policy.setInterim(first + rest)
+        let restEnd = rest.last!.end
+        XCTAssertTrue(policy.evaluate(now: restEnd + 0.5, silentSince: restEnd, engineHeardUntil: restEnd + 0.3).isEmpty)
+        // 엔진이 따라온 뒤 실제로 쉬면 한 번에 확정한다
+        let units = policy.evaluate(now: restEnd + 2.5, silentSince: restEnd, engineHeardUntil: restEnd + 2.5)
+        XCTAssertEqual(units.map(\.reason), [.pause])
+        XCTAssertEqual(units.first?.words.count, 11)
+    }
+
+    func testPauseStillCommitsWhenEngineSendsNothing() {
+        // 실제 무음에서 엔진이 결과를 보내지 않아도 최대 1.5초만 더 기다린다 (쉼 2초 → 3.5초 뒤 확정)
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("this is a real pause")
+        policy.appendFinal(ws)
+        let end = ws.last!.end
+        XCTAssertTrue(policy.evaluate(now: end + 3.4, silentSince: end, engineHeardUntil: end).isEmpty)
+        XCTAssertEqual(policy.evaluate(now: end + 3.55, silentSince: end, engineHeardUntil: end).map(\.reason), [.pause])
+    }
+
+    func testPunctuationStaysQuickWhenEngineIsCaughtUp() {
+        let policy = SegmentPolicy(config: .balanced)
+        let ws = words("What can I get started for you today?")
+        policy.appendFinal(ws)
+        let end = ws.last!.end
+        XCTAssertEqual(policy.evaluate(now: end + 0.35, silentSince: end, engineHeardUntil: end + 0.05).map(\.reason),
+                       [.punctuation])
+    }
 }
