@@ -34,6 +34,13 @@ final class WatchModel: ObservableObject {
     @Published private(set) var language: ListeningLanguage = .english
     /// 단어 뜻 찾기 (PRD F3-2): 지금 보고 있는 단어와 iPhone이 보내 준 결과
     @Published private(set) var lookup: WatchLookup?
+    /// 이번 녹음의 화면 유지 방식 (대안 방식이면 위쪽 줄에 ⚠ 표시) 과 대안 방식을 쓰는 이유
+    @Published private(set) var keeper: WatchKeeperMode = .none
+    @Published private(set) var keeperDetail: String?
+
+    /// 이번 녹음에서 iPhone에 바로 보내지 못하고 보관했다가 나중에 보낸 오디오 / 버린 오디오 (초, iPhone 진단 표시용)
+    private var lateAudioSec: Double = 0
+    private var droppedAudioSec: Double = 0
 
     private var pingTimer: Timer?
     private var quickStartObserver: NSObjectProtocol?
@@ -91,10 +98,23 @@ final class WatchModel: ObservableObject {
             }
         }
         connectivity.onAudioDropped = { [weak self] count in
-            Task { @MainActor in self?.log("보관 한도(60초) 초과로 오디오 \(count)개 버림") }
+            Task { @MainActor in
+                guard let self else { return }
+                let before = self.droppedAudioSec
+                self.droppedAudioSec += Double(count) * Self.chunkSec
+                // 100ms마다 불리므로 기록은 버린 양이 10초 늘 때마다 한 줄만 남긴다
+                if Int(before / 10) != Int(self.droppedAudioSec / 10) || before == 0 {
+                    self.log("보관 한도(60초) 초과로 오디오 버림 (누적 \(Self.seconds(self.droppedAudioSec)))")
+                }
+            }
         }
         connectivity.onBacklogFlushed = { [weak self] count in
-            Task { @MainActor in self?.log("끊긴 동안 보관한 오디오 \(count)개 전송") }
+            Task { @MainActor in
+                guard let self else { return }
+                self.lateAudioSec += Double(count) * Self.chunkSec
+                self.log("끊긴 동안 보관한 오디오 \(count)개 전송")
+                self.sendStatus()
+            }
         }
         mic.onEvent = { [weak self] text in self?.log(text) }
         mic.onInterruptionEnded = { [weak self] in self?.resumeIfNeeded(reason: "오디오 중단 후") }
@@ -103,6 +123,14 @@ final class WatchModel: ObservableObject {
         }
         screenKeeper.onEvent = { [weak self] text in
             DispatchQueue.main.async { self?.log(text) }
+        }
+        screenKeeper.onModeChange = { [weak self] mode, detail in
+            DispatchQueue.main.async {
+                guard let self, self.isRecording else { return }
+                self.keeper = mode
+                self.keeperDetail = detail
+                self.sendStatus()
+            }
         }
         connectivity.activate()
 
@@ -235,6 +263,10 @@ final class WatchModel: ObservableObject {
         interim = ""
         endToEnd.reset()
         sendFailures = 0
+        keeper = .none
+        keeperDetail = nil
+        lateAudioSec = 0
+        droppedAudioSec = 0
         isRecording = true
         let now = Date()
         startedAt = now
@@ -284,6 +316,8 @@ final class WatchModel: ObservableObject {
         pingTimer?.invalidate()
         defaults.set(false, forKey: Key.shouldRecord)
         log("녹음 종료: \(reason)")
+        // 마지막 상태(이번 녹음의 화면 유지 방식·늦게 보낸 양)를 iPhone 진단에 남긴다
+        sendStatus()
     }
 
     func cycleEngine() {
@@ -346,9 +380,22 @@ final class WatchModel: ObservableObject {
         pingTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.connectivity.send(.ping(PingPayload(t: ProcessInfo.processInfo.systemUptime)))
+                self?.sendStatus()
             }
         }
     }
+
+    /// iPhone 설정 > 진단의 ‘Watch 상태’ (녹음 중 5초마다, 방식이 바뀔 때, 녹음을 마칠 때)
+    private func sendStatus() {
+        connectivity.send(.watchStatus(WatchStatusPayload(
+            keeper: keeper, keeperDetail: keeperDetail,
+            lateAudioSec: lateAudioSec, droppedAudioSec: droppedAudioSec,
+            recentLog: eventLog
+        )))
+    }
+
+    private static let chunkSec = 0.1
+    private static func seconds(_ value: Double) -> String { String(format: "%.1f초", value) }
 
     private func log(_ text: String) {
         let f = DateFormatter()

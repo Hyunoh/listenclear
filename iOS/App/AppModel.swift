@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
     /// 연속 번역 (Watch의 번역 버튼으로 켜고 끈다): 켜져 있으면 새로 확정되는 문장을 모두 자동 번역한다
     @Published private(set) var autoTranslate = false   // init에서 settings.translateOn으로 복원
     @Published private(set) var droppedChunks = 0
+    /// Watch가 5초마다 보내는 상태: 화면 유지 방식, 늦게 보낸 오디오, 최근 사건 기록 (설정 > 진단에 표시)
+    @Published private(set) var watchDiagnostics: WatchStatusPayload?
     /// 지금(또는 마지막) 세션의 듣기 언어. 녹음을 시작할 때 설정값으로 정하고, 녹음 중에는 바뀌지 않는다.
     @Published private(set) var sessionLanguage: ListeningLanguage = .english
 
@@ -139,6 +141,7 @@ final class AppModel: ObservableObject {
         lastEcho = nil
         engineHeardUntil = 0
         droppedChunks = 0
+        if source == .watch { watchDiagnostics = nil }
         engineLatency.reset()
         lastCSV = nil
         lastAudioURL = nil
@@ -568,6 +571,8 @@ final class AppModel: ObservableObject {
             lookupForWatch(payload)
         case .lookupSave(let payload):
             saveWatchLookup(payload.id)
+        case .watchStatus(let payload):
+            watchDiagnostics = payload
         default:
             break
         }

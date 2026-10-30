@@ -20,6 +20,8 @@ public enum WCMessage: Equatable, Sendable {
     case lookupResult(LookupResultPayload)
     /// Watch → iPhone: 방금 찾은 단어를 노트에 저장
     case lookupSave(LookupSavePayload)
+    /// Watch → iPhone: 녹음 중 화면 유지 방식·늦게 보낸 오디오·최근 사건 기록 (진단용, 5초마다)
+    case watchStatus(WatchStatusPayload)
 
     public static let version = 1
 
@@ -37,6 +39,7 @@ public enum WCMessage: Equatable, Sendable {
         case .lookupRequest: return "lookup.request"
         case .lookupResult: return "lookup.result"
         case .lookupSave: return "lookup.save"
+        case .watchStatus: return "watch.status"
         }
     }
 
@@ -55,6 +58,7 @@ public enum WCMessage: Equatable, Sendable {
         case .lookupRequest(let p): payload = try? encoder.encode(p)
         case .lookupResult(let p): payload = try? encoder.encode(p)
         case .lookupSave(let p): payload = try? encoder.encode(p)
+        case .watchStatus(let p): payload = try? encoder.encode(p)
         }
         var dict: [String: Any] = ["v": Self.version, "type": type]
         if let payload { dict["payload"] = payload }
@@ -105,6 +109,9 @@ public enum WCMessage: Equatable, Sendable {
         case "lookup.save":
             guard let p = decode(LookupSavePayload.self) else { return nil }
             self = .lookupSave(p)
+        case "watch.status":
+            guard let p = decode(WatchStatusPayload.self) else { return nil }
+            self = .watchStatus(p)
         default:
             return nil
         }
@@ -211,6 +218,38 @@ public struct EngineSetPayload: Codable, Equatable, Sendable {
 public struct PingPayload: Codable, Equatable, Sendable {
     public var t: Double
     public init(t: Double) { self.t = t }
+}
+
+/// 녹음 중 Watch 화면이 어두워져도 앱·통신을 유지하는 방식
+public enum WatchKeeperMode: String, Codable, Sendable {
+    /// 운동 세션 (손목을 내려도 iPhone으로 바로 보냄)
+    case workout
+    /// 대안: 확장 실행 세션 (손목을 내리면 iPhone 전송이 멈추고 보관했다가 나중에 보냄)
+    case fallback
+    /// 녹음 중이 아님
+    case none
+}
+
+/// Watch 상태 (iPhone 설정 > 진단 표시용)
+public struct WatchStatusPayload: Codable, Equatable, Sendable {
+    public var keeper: WatchKeeperMode
+    /// 대안 방식을 쓰는 이유 (예: 운동 권한 꺼짐)
+    public var keeperDetail: String?
+    /// 이번 녹음에서 iPhone에 바로 보내지 못하고 보관했다가 나중에 보낸 오디오 (초)
+    public var lateAudioSec: Double
+    /// 보관 한도(60초)를 넘어 버린 오디오 (초)
+    public var droppedAudioSec: Double
+    /// Watch 최근 사건 기록 (최대 8줄, "HH:mm:ss 내용")
+    public var recentLog: [String]
+
+    public init(keeper: WatchKeeperMode, keeperDetail: String? = nil, lateAudioSec: Double = 0,
+                droppedAudioSec: Double = 0, recentLog: [String] = []) {
+        self.keeper = keeper
+        self.keeperDetail = keeperDetail
+        self.lateAudioSec = lateAudioSec
+        self.droppedAudioSec = droppedAudioSec
+        self.recentLog = recentLog
+    }
 }
 
 public struct TranslateRequestPayload: Codable, Equatable, Sendable {

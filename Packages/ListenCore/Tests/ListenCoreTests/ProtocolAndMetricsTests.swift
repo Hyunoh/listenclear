@@ -50,6 +50,9 @@ final class WCMessageTests: XCTestCase {
                                               senses: [.init(definition: "a thick solid piece", korean: "덩어리")],
                                               source: "Oxford Learner's", saved: true)),
             .lookupSave(LookupSavePayload(id: 1)),
+            .watchStatus(WatchStatusPayload(keeper: .workout, recentLog: ["00:41:02 녹음 시작"])),
+            .watchStatus(WatchStatusPayload(keeper: .fallback, keeperDetail: "운동 권한 꺼짐", lateAudioSec: 12.3,
+                                            droppedAudioSec: 0.5, recentLog: [])),
             .transcript(TranscriptPayload(units: [.init(id: 4, text: "Sure.", reason: "pause", continues: false, translation: "물론이죠.")],
                                           interim: "", echoCaptureTime: nil))
         ]

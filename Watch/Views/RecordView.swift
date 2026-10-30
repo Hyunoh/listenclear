@@ -9,6 +9,8 @@ struct RecordView: View {
     @EnvironmentObject private var model: WatchModel
     /// 단어 뜻 찾기를 열 문장 (문장을 누르면 열린다)
     @State private var lookupSentence: SentenceToLookUp?
+    /// 위쪽 ⚠를 눌러 연 화면 유지 안내
+    @State private var showKeeperWarning = false
 
     var body: some View {
         NavigationStack {
@@ -16,10 +18,12 @@ struct RecordView: View {
                 .sheet(item: $lookupSentence) { item in
                     WordLookupView(sentence: item.text).environmentObject(model)
                 }
+                .sheet(isPresented: $showKeeperWarning) { keeperWarning }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { translateButton }
                     ToolbarItem(placement: .topBarTrailing) {
                         HStack(spacing: 4) {
+                            if model.isRecording && model.keeper == .fallback { keeperWarningButton }
                             if model.language == .mandarin { languageBadge }
                             engineButton
                         }
@@ -45,6 +49,42 @@ struct RecordView: View {
                 .background(Capsule().fill(model.showTranslation ? Color.cyan : Color.clear))
         }
         .accessibilityLabel(model.showTranslation ? "연속 번역 끄기" : "연속 번역 켜기")
+    }
+
+    /// 운동 세션 대신 대안 방식으로 화면을 유지하고 있을 때만 나타나는 ⚠ (글이 쌓여도 같은 자리에 고정)
+    private var keeperWarningButton: some View {
+        Button { showKeeperWarning = true } label: {
+            Text("⚠")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.yellow)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color(red: 0.29, green: 0.2, blue: 0)))
+        }
+        .accessibilityLabel("화면 유지 경고 보기")
+    }
+
+    private var keeperWarning: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("⚠ 화면 유지: 대안 방식")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.yellow)
+                Text("손목을 내리면 iPhone 전송이 멈출 수 있어요. 소리는 보관했다가 손목을 들면 한꺼번에 보냅니다.")
+                    .font(.system(size: 13))
+                if let detail = model.keeperDetail {
+                    Text("이유: \(detail)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Text("iPhone 건강 앱 → 프로필 → 앱 → ListenClear에서 ‘운동하기’를 켠 뒤 녹음을 다시 시작해 주세요.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Button("닫기") { showKeeperWarning = false }
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     /// 듣기 언어가 중국어일 때 ‘中’ 표시 (iPhone 설정을 따른다)

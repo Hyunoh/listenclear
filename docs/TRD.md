@@ -116,6 +116,11 @@ ListenClear/
   - 1안(백그라운드 오디오 모드)과 2안(마인드풀니스 확장 실행 세션): 화면이 어두워지는 순간 Watch→iPhone 통신이 끊겨 녹음이 멈춤
   - **3안(운동 세션 `HKWorkoutSession`) 채택**: 화면이 어두워졌다 켜지기를 반복해도 통신이 끊기지 않고 녹음이 유지됨. 운동 기록은 저장하지 않음
   - 보조 장치: 통신이 끊긴 동안 오디오 최대 60초 보관 후 순서대로 전송, 화면 재활성·앱 재실행 시 녹음 자동 재개, 진단 기록(최근 8개) 표시
+- **화면 유지 상태 진단 (2026-10-30)**
+  - 배경: 화면이 어두워지면 iPhone 글이 멈췄다가 손목을 들면 한꺼번에 나타나는 현상이 있었다(앱을 다시 실행하자 해결). 대안 방식으로 동작한 것으로 추정되지만 확인할 화면이 없었다.
+  - `ScreenKeeper.onModeChange`: 운동 세션 / 대안 방식(이유: 운동 권한 꺼짐(`authorizationStatus == .sharingDenied`)·시작 실패·오류·운동 세션이 중간에 끝남)을 알린다. 녹음 중 시스템이 운동 세션을 끝내면 대안 방식으로 이어간다.
+  - Watch는 `watch.status`를 녹음 중 5초마다(ping과 함께), 방식이 바뀔 때, 보관분을 보낸 뒤, 녹음을 마칠 때 보낸다. iPhone 설정 > 진단 ‘Watch 상태’에 표시: 화면 유지 방식, 늦게 보낸 오디오·버린 오디오(초), 대안 방식이면 건강 앱 권한 안내, Watch 최근 기록 8줄(펼침).
+  - Watch 녹음 화면: 대안 방식이면 위쪽 줄에 ⚠ 고정 표시(글이 쌓여도 그대로), 누르면 안내 시트.
 
 ### 4.2 청크 헤더 (`AudioChunkHeader`, ListenCore)
 | 오프셋 | 크기 | 필드 |
@@ -283,6 +288,7 @@ final class SegmentPolicy {
 | `translate.request` / `translate.response` | 양방향 | `{segmentIds}` / `{[id: ko]}` |
 | `expiry.info` | iPhone→Watch | `{expiresAt, isFreeAccount}` (applicationContext) |
 | `ping` / `pong` | 양방향 | `{t}` |
+| `watch.status` | Watch→iPhone | `{keeper(workout/fallback/none), keeperDetail?, lateAudioSec, droppedAudioSec, recentLog}` (진단, 2026-10-30) |
 
 - 오디오는 `sendMessageData`로 보낸다(위 4.2 바이너리).
 - 최신 세션 상태는 `updateApplicationContext`로도 동기화해, Watch 앱이 실행될 때 즉시 복원한다.

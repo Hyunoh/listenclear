@@ -1,5 +1,6 @@
 import WatchKit
 import HealthKit
+import ListenCore
 
 /// 녹음 중에는 화면이 어두워져도 앱이 계속 실행되고 iPhone과의 통신이 유지되게 한다.
 ///
@@ -18,6 +19,8 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate, HKWorkoutS
     var onNotice: ((String) -> Void)?
     /// 진단 기록용 사건 (메인 스레드에서 호출)
     var onEvent: ((String) -> Void)?
+    /// 화면 유지 방식이 정해지거나 바뀌었을 때 (메인 스레드에서 호출): 운동 세션 / 대안 방식(이유)
+    var onModeChange: ((WatchKeeperMode, String?) -> Void)?
 
     func begin() {
         guard workout == nil, runtimeSession == nil else { return }
@@ -29,7 +32,10 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate, HKWorkoutS
         healthStore.requestAuthorization(toShare: [workoutType], read: []) { [weak self] granted, error in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if granted {
+                // granted는 ‘요청을 처리했다’는 뜻이라, 사용자가 운동 권한을 꺼 두었는지는 따로 확인한다
+                if self.healthStore.authorizationStatus(for: workoutType) == .sharingDenied {
+                    self.startRuntimeSession(reason: "운동 권한 꺼짐")
+                } else if granted {
                     self.startWorkout()
                 } else {
                     self.startRuntimeSession(reason: "운동 권한 없음\(error.map { ": \($0.localizedDescription)" } ?? "")")
@@ -62,6 +68,7 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate, HKWorkoutS
             session.startActivity(with: Date())
             workout = session
             emit("운동 세션 시작 (화면이 어두워져도 녹음 유지)")
+            onModeChange?(.workout, nil)
         } catch {
             startRuntimeSession(reason: "운동 세션 시작 실패: \(error.localizedDescription)")
         }
@@ -72,6 +79,13 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate, HKWorkoutS
                         from fromState: HKWorkoutSessionState,
                         date: Date) {
         emit("운동 세션 상태 \(fromState.rawValue)→\(toState.rawValue)")
+        // 녹음 중에 시스템이 운동 세션을 끝내 버리면(우리가 끝낸 경우는 workout이 이미 nil) 대안 방식으로 이어간다
+        guard toState == .ended || toState == .stopped else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.workout === workoutSession else { return }
+            self.workout = nil
+            self.startRuntimeSession(reason: "운동 세션이 중간에 끝남")
+        }
     }
 
     func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
@@ -87,6 +101,7 @@ final class ScreenKeeper: NSObject, WKExtendedRuntimeSessionDelegate, HKWorkoutS
 
     private func startRuntimeSession(reason: String) {
         emit("대안 사용: 확장 실행 세션 (\(reason))")
+        onModeChange?(.fallback, reason)
         let session = WKExtendedRuntimeSession()
         session.delegate = self
         session.start()
