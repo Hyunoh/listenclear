@@ -123,7 +123,7 @@ public enum TranslationBatcher {
             let ctxLo = max(0, lo - contextRadius)
             let ctxHi = min(texts.count, hi + contextRadius)
             var parts = Array(texts[ctxLo..<ctxHi])
-            if ctxLo == 0, let leadingContext, !leadingContext.isEmpty { parts.insert(leadingContext, at: 0) }
+            if lo == 0, let leadingContext, !leadingContext.isEmpty { parts.insert(leadingContext, at: 0) }
             let context = parts.joined(separator: " ")
             return Batch(range: lo..<hi, context: context.isEmpty ? nil : context)
         }

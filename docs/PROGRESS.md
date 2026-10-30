@@ -75,6 +75,7 @@
   4. **네이버 뜻이 실제로 읽히는지.** 안 되면 뜻 시트 아래 회색 진단 문구를 캡처해 받아 JS 선택자를 수정한다.
   5. 기록 문단, 노트 저장, Watch 단어 뜻(아내 Watch 포함)
   6. Deepgram이 `model=nova-3&language=zh` 연결을 받는지(거절되면 중국어만 `nova-2`로 바꿈)
+- 2026-10-30 `setup-mac.sh` 테스트에서 `testLeadingContextIsPrependedToFirstBatchOnly` 실패 → 중국어와 무관한 기존 결함(`4acba21`, 그동안 `--skip-tests`로 가려짐). `TranslationBatcher.batches`가 앞 문맥을 문맥 범위가 0에서 시작하는 모든 묶음에 붙이던 것을 첫 묶음(`lo == 0`)에만 붙이도록 수정.
 
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)
