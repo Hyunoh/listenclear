@@ -116,24 +116,40 @@ struct TranscriptExportSheet: View {
         if includeTranslation { fillTranslations() }
     }
 
-    /// 번역이 없는 단위만 번역해 저장한다 (기록 상세의 번역과 같은 방식)
+    /// 번역이 없는 단위만 번역해 저장한다 (기록 상세의 번역과 같은 방식).
+    /// 이어진 빠진 구간마다 요청하고, 앞뒤의 이미 번역된 단위도 문맥으로 함께 보낸다 (F6-5).
     private func fillTranslations() {
-        let missing = Set(TranscriptExport.missingTranslations(rows: rows, translations: translations))
-        guard !missing.isEmpty, !translating else { return }
-        let pending = rows.filter { missing.contains($0.index) }
-        let ids = pending.map(\.index)
+        let requests = TranscriptExport.fillRequests(rows: rows, translations: translations, language: language)
+        guard !requests.isEmpty, !translating else { return }
+        let source = language.deeplSourceCode
         translating = true
         translationError = nil
         Task { @MainActor in
-            do {
-                let results = try await model.translator.translate(pending.map(\.text), source: language.deeplSourceCode)
-                // 그사이 다른 화면에서 저장한 번역과 합친다
+            var filled: [Int: String] = [:]
+            var failure: Error?
+            for request in requests {
+                do {
+                    let results = try await model.translator.translate(
+                        request.texts, leadingContext: request.leadingContext,
+                        trailingContext: request.trailingContext, source: source)
+                    for (id, text) in zip(request.ids, results) { filled[id] = text }
+                } catch {
+                    failure = error
+                    break
+                }
+            }
+            // 성공한 구간은 오류가 나도 저장한다. 그사이 다른 화면에서 저장한 번역과 합친다
+            if !filled.isEmpty {
                 var merged = SessionArchive.loadTranslations(id: session.id).merging(translations) { _, mine in mine }
-                for (id, text) in zip(ids, results) { merged[id] = text }
+                for (id, text) in filled { merged[id] = text }
                 translations = merged
                 SessionArchive.saveTranslations(merged, id: session.id)
-            } catch {
-                translationError = "번역하지 못했습니다: \(error.localizedDescription)"
+            }
+            if let failure {
+                translationError = "번역하지 못했습니다: \(failure.localizedDescription)"
+            } else if !TranscriptExport.missingTranslations(rows: rows, translations: translations).isEmpty {
+                // 번역기가 빈 번역을 돌려준 경우 ‘번역 중…’에 멈춰 있지 않게 한다
+                translationError = "일부 문장의 번역을 받지 못했습니다."
             }
             translating = false
         }

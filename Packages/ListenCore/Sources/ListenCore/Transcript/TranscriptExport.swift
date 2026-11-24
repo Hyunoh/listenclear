@@ -39,8 +39,59 @@ public enum TranscriptExport {
     }
 
     /// 아직 번역이 없는 단위 번호 (글이 빈 단위는 제외). 번역 포함 내보내기 전에 채운다.
+    /// 저장된 번역이 비었거나 공백뿐이어도 번역이 없는 것으로 본다.
     public static func missingTranslations(rows: [SegmentLogCSV.Row], translations: [Int: String]) -> [Int] {
-        rows.filter { !trimmed($0.text).isEmpty && translations[$0.index] == nil }.map(\.index)
+        rows.filter { !trimmed($0.text).isEmpty && isMissing($0.index, translations) }.map(\.index)
+    }
+
+    /// 빠진 번역을 채우는 번역 요청 하나. 번역이 필요한 단위가 이어진 구간 하나에 해당한다.
+    public struct FillRequest: Equatable, Sendable {
+        /// 번역할 단위 번호 (`texts`와 같은 순서)
+        public var ids: [Int]
+        public var texts: [String]
+        /// 구간 바로 앞의 말 (이미 번역된 단위 포함, 번역하지 않고 문맥으로만 보낸다)
+        public var leadingContext: String?
+        /// 구간 바로 뒤의 말
+        public var trailingContext: String?
+    }
+
+    /// 빠진 번역을 채우는 요청 목록. 번역이 필요한 단위가 이어진 구간(`rows` 위치 기준)마다 요청 하나를 만들고,
+    /// 구간 앞뒤의 글이 있는 단위 `contextRadius`개씩을 문맥으로 붙인다 (PRD F6-5).
+    public static func fillRequests(rows: [SegmentLogCSV.Row],
+                                    translations: [Int: String],
+                                    language: ListeningLanguage,
+                                    contextRadius: Int = 3) -> [FillRequest] {
+        let missing = Set(missingTranslations(rows: rows, translations: translations))
+        var requests: [FillRequest] = []
+        var lo = 0
+        while lo < rows.count {
+            guard missing.contains(rows[lo].index) else { lo += 1; continue }
+            var hi = lo + 1
+            while hi < rows.count, missing.contains(rows[hi].index) { hi += 1 }
+
+            var before: [String] = []
+            var i = lo - 1
+            while i >= 0, before.count < contextRadius {
+                let text = trimmed(rows[i].text)
+                if !text.isEmpty { before.insert(text, at: 0) }
+                i -= 1
+            }
+            var after: [String] = []
+            i = hi
+            while i < rows.count, after.count < contextRadius {
+                let text = trimmed(rows[i].text)
+                if !text.isEmpty { after.append(text) }
+                i += 1
+            }
+            let run = rows[lo..<hi]
+            requests.append(FillRequest(
+                ids: run.map(\.index),
+                texts: run.map(\.text),
+                leadingContext: before.isEmpty ? nil : before.joined(separator: language.separator),
+                trailingContext: after.isEmpty ? nil : after.joined(separator: language.separator)))
+            lo = hi
+        }
+        return requests
     }
 
     /// 맨 위 한 줄. 예: `ListenClear 기록 · 10월 19일 (월) 오후 6:14 · 영어`
@@ -88,6 +139,10 @@ public enum TranscriptExport {
         positions.map { trimmed(rows[$0].text) }
             .filter { !$0.isEmpty }
             .joined(separator: language.separator)
+    }
+
+    private static func isMissing(_ index: Int, _ translations: [Int: String]) -> Bool {
+        translations[index].map { trimmed($0).isEmpty } ?? true
     }
 
     private static func trimmed(_ s: String) -> String {

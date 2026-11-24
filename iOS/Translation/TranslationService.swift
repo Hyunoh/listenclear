@@ -29,11 +29,13 @@ final class TranslationService {
 
     /// texts와 같은 순서·같은 개수의 번역을 돌려준다.
     /// leadingContext: 앞에 나온 말 (번역하지 않고 문맥으로만 보낸다)
+    /// trailingContext: 뒤에 나올 말 (이미 번역된 뒤쪽 단위, 문맥으로만 보낸다)
     /// source: 원문 언어 (영어 `EN`, 중국어 `ZH` — `ListeningLanguage.deeplSourceCode`)
-    func translate(_ texts: [String], leadingContext: String? = nil, source: String = "EN") async throws -> [String] {
+    func translate(_ texts: [String], leadingContext: String? = nil, trailingContext: String? = nil,
+                   source: String = "EN") async throws -> [String] {
         guard let key = KeychainStore.get(.deepl) else { throw TranslationError.missingKey }
         var results: [String] = []
-        for batch in TranslationBatcher.batches(texts, leadingContext: leadingContext) {
+        for batch in TranslationBatcher.batches(texts, leadingContext: leadingContext, trailingContext: trailingContext) {
             let part = Array(texts[batch.range])
             results += try await translateBatch(part, context: batch.context, key: key, source: source)
         }

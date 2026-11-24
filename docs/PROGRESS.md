@@ -120,6 +120,7 @@
   3. 번역이 없는 기록에서 ‘원문 + 번역’을 고르면 자동 번역된 뒤 공유되는지(DeepL 키 없음·네트워크 오류 시 오류 문구)
   4. 기록 목록에서 길게 눌러 같은 시트가 열리는지(밀어서 삭제도 그대로인지)
   5. 중국어 기록: 머리 줄 ‘중국어’, 띄어쓰기 없이 이어지는지
+- Codex 검수 지적 2건 반영 (번역 채울 때 앞뒤 문맥, 빈 번역 = 미번역): `TranslationBatcher`에 `trailingContext`, `TranscriptExport.fillRequests` 추가. 빌드·`swift test`는 사용자 Mac에서 확인 대기.
 
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)

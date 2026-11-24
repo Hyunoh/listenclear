@@ -511,6 +511,8 @@ final class SegmentPolicy {
   - 원문만: 문단마다 한 블록(문단 안 문장은 `ListeningLanguage.separator`로 이음, 중국어는 띄어쓰기 없음)
   - 원문 + 번역: 문장마다 한 블록(`원문\n번역`)
 - **번역 채우기:** `TranscriptExport.missingTranslations`가 번역 없는 단위를 알려 준다. `TranscriptExportSheet`가 ‘원문 + 번역’을 고르면 그 단위만 `TranslationService.translate`(DeepL, 기록 언어의 원문 코드)로 번역해 `SessionArchive.saveTranslations`에 합쳐 저장한다. 번역이 하나라도 비면 `TranscriptExport.text`가 nil을 돌려주어 공유할 수 없다.
+  - 번역이 비었거나 공백뿐인 저장값도 ‘번역 없음’으로 본다(번역 줄이 조용히 빠지는 것을 막는다).
+  - 채울 때는 `TranscriptExport.fillRequests`가 빠진 단위의 이어진 구간마다 요청 하나를 만들고, 구간 앞뒤 `contextRadius`(3)개의 글 있는 단위(이미 번역된 것 포함)를 `leadingContext`·`trailingContext`로 보낸다(`TranslationBatcher`는 trailing을 마지막 묶음에만 붙인다). 구간 하나가 실패해도 그전에 성공한 구간은 저장한다.
 - **공유:** 시트가 미리보기를 보여 주고 `ShareLink`(글)로 공유한다. 마지막으로 고른 방식은 `@AppStorage("export.includeTranslation")`에 기억한다.
 - **시작 위치:** `SessionDetailView` 공유 메뉴의 ‘텍스트 내보내기’(시트를 닫으면 새 번역을 화면에 반영), `SessionsView` 기록 행 길게 누르기. 문장 기록(CSV)이 없는 기록에는 보이지 않는다.
 - **파일:** ListenCore `Transcript/TranscriptExport.swift`(+ `TranscriptExportTests`), `iOS/UI/TranscriptExportSheet.swift`

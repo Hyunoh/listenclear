@@ -59,4 +59,17 @@ final class TranslationTests: XCTestCase {
         let batches = TranslationBatcher.batches(["c", "d"], size: 1, contextRadius: 1, leadingContext: "a b")
         XCTAssertEqual(batches.map(\.context), ["a b c d", "c d"])
     }
+
+    func testTrailingContextIsAppendedToLastBatchOnly() {
+        let batches = TranslationBatcher.batches(["c", "d"], size: 1, contextRadius: 1, trailingContext: "e f")
+        XCTAssertEqual(batches.map(\.context), ["c d", "c d e f"])
+    }
+
+    func testSingleBatchGetsLeadingAndTrailingContext() {
+        let batches = TranslationBatcher.batches(["c", "d"], size: 10, contextRadius: 1,
+                                                 leadingContext: "a", trailingContext: "e")
+        XCTAssertEqual(batches.map(\.context), ["a c d e"])
+        // 문맥이 비어 있으면 붙이지 않는다
+        XCTAssertEqual(TranslationBatcher.batches(["c"], size: 10, leadingContext: "", trailingContext: "").map(\.context), ["c"])
+    }
 }

@@ -115,8 +115,9 @@ public enum TranslationBatcher {
     }
 
     /// - leadingContext: 번역 대상보다 앞에 나온 말 (실시간 연속 번역에서 한두 단위씩 번역할 때 문맥으로 쓴다)
+    /// - trailingContext: 번역 대상보다 뒤에 나온 말 (이미 번역된 뒤쪽 단위를 문맥으로 쓴다). 마지막 묶음에만 붙는다.
     public static func batches(_ texts: [String], size: Int = 10, contextRadius: Int = 3,
-                               leadingContext: String? = nil) -> [Batch] {
+                               leadingContext: String? = nil, trailingContext: String? = nil) -> [Batch] {
         guard !texts.isEmpty, size > 0 else { return [] }
         return stride(from: 0, to: texts.count, by: size).map { lo in
             let hi = min(lo + size, texts.count)
@@ -124,6 +125,7 @@ public enum TranslationBatcher {
             let ctxHi = min(texts.count, hi + contextRadius)
             var parts = Array(texts[ctxLo..<ctxHi])
             if lo == 0, let leadingContext, !leadingContext.isEmpty { parts.insert(leadingContext, at: 0) }
+            if hi == texts.count, let trailingContext, !trailingContext.isEmpty { parts.append(trailingContext) }
             let context = parts.joined(separator: " ")
             return Batch(range: lo..<hi, context: context.isEmpty ? nil : context)
         }

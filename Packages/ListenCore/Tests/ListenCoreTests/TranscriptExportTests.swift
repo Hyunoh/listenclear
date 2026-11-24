@@ -121,6 +121,77 @@ final class TranscriptExportTests: XCTestCase {
         XCTAssertEqual(text, "\(head)\n\nHello.\n안녕.\n\nBye.\n잘 가.\n")
     }
 
+    func testBlankTranslationCountsAsMissing() {
+        var blank = korean
+        blank[1] = "   "
+        blank[2] = ""
+        XCTAssertEqual(TranscriptExport.missingTranslations(rows: sample, translations: blank), [1, 2])
+        // 빈 번역이 있으면 번역 포함 내보내기는 막힌다 (번역 줄이 조용히 빠지지 않게)
+        XCTAssertNil(TranscriptExport.text(rows: sample, translations: blank, language: .english,
+                                           dateLabel: date, mode: .withTranslation))
+    }
+
+    /// 0~6번 단위 (글은 t0~t6)
+    private var seven: [SegmentLogCSV.Row] {
+        (0..<7).map { row($0, Double($0) * 3, Double($0) * 3 + 1, "t\($0)") }
+    }
+
+    func testFillRequestsSplitIntoContiguousRunsWithContext() {
+        // 2, 3, 6번이 빠짐 → [2, 3]과 [6] 두 구간
+        let done = [0: "가", 1: "나", 4: "다", 5: "라"]
+        let requests = TranscriptExport.fillRequests(rows: seven, translations: done, language: .english)
+        XCTAssertEqual(requests, [
+            // 앞은 0, 1번(둘뿐), 뒤는 4, 5, 6번(반경 3)
+            .init(ids: [2, 3], texts: ["t2", "t3"], leadingContext: "t0 t1", trailingContext: "t4 t5 t6"),
+            // 앞은 3, 4, 5번(반경 3), 뒤는 없음
+            .init(ids: [6], texts: ["t6"], leadingContext: "t3 t4 t5", trailingContext: nil),
+        ])
+    }
+
+    func testFillRequestsRespectContextRadius() {
+        let done = [0: "가", 1: "나", 4: "다", 5: "라"]
+        let requests = TranscriptExport.fillRequests(rows: seven, translations: done, language: .english,
+                                                     contextRadius: 1)
+        XCTAssertEqual(requests.map(\.leadingContext), ["t1", "t5"])
+        XCTAssertEqual(requests.map(\.trailingContext), ["t4", nil])
+    }
+
+    func testFillRequestsSkipBlankRows() {
+        let rows = [row(0, 0, 1, "Hello."), row(1, 1.2, 1.5, "  "), row(2, 1.7, 3, "x"), row(3, 3.2, 4, "y")]
+        // 빈 단위는 번역 대상도, 문맥도 아니다
+        let requests = TranscriptExport.fillRequests(rows: rows, translations: [0: "안녕."], language: .english)
+        XCTAssertEqual(requests, [.init(ids: [2, 3], texts: ["x", "y"], leadingContext: "Hello.", trailingContext: nil)])
+        // 빈 단위가 구간을 나누고, 문맥은 빈 단위를 건너뛴다
+        let split = TranscriptExport.fillRequests(
+            rows: [row(0, 0, 1, "a."), row(1, 1.2, 1.5, "  "), row(2, 1.7, 3, "b.")],
+            translations: [:], language: .english)
+        XCTAssertEqual(split, [
+            .init(ids: [0], texts: ["a."], leadingContext: nil, trailingContext: "b."),
+            .init(ids: [2], texts: ["b."], leadingContext: "a.", trailingContext: nil),
+        ])
+    }
+
+    func testFillRequestsTreatBlankTranslationAsMissing() {
+        var blank = korean
+        blank[1] = " "
+        let requests = TranscriptExport.fillRequests(rows: sample, translations: blank, language: .english)
+        XCTAssertEqual(requests, [
+            .init(ids: [1], texts: ["I'm good, thanks."], leadingContext: "Hi, how are you doing?",
+                  trailingContext: "So what are we going to talk about today?"),
+        ])
+    }
+
+    func testFillRequestsJoinContextWithLanguageSeparator() {
+        let rows = [row(0, 0, 1, "我"), row(1, 1.2, 2, "你"), row(2, 2.2, 3, "他")]
+        let requests = TranscriptExport.fillRequests(rows: rows, translations: [0: "나", 1: "너"], language: .mandarin)
+        XCTAssertEqual(requests, [.init(ids: [2], texts: ["他"], leadingContext: "我你", trailingContext: nil)])
+    }
+
+    func testFillRequestsEmptyWhenNothingMissing() {
+        XCTAssertEqual(TranscriptExport.fillRequests(rows: sample, translations: korean, language: .english), [])
+        XCTAssertEqual(TranscriptExport.fillRequests(rows: [], translations: [:], language: .english), [])
+    }
+
     func testEmptySession() {
         XCTAssertEqual(TranscriptExport.sentences(in: []), [])
         XCTAssertEqual(TranscriptExport.text(rows: [], translations: [:], language: .english,
