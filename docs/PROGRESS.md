@@ -123,6 +123,7 @@
 - Codex 검수 지적 2건 반영 (번역 채울 때 앞뒤 문맥, 빈 번역 = 미번역): `TranslationBatcher`에 `trailingContext`, `TranscriptExport.fillRequests` 추가. 빌드·`swift test`는 사용자 Mac에서 확인 대기.
 - 아내 iPhone에서 내보내기 화면 멈춤(멈춤 기록: 미리보기 글 그리기) → 미리보기를 문단별 지연 표시·글 한 번만 생성으로 수정. 공유 파일이 .data로 오던 문제 → .txt 파일 이름 지정. 실기기 확인 대기
 - 아내 iPhone 확인: 멈춤 해결. 그러나 일부 대상(AirDrop 추정)은 여전히 .data, 메모는 반응 없음, 파일에 저장은 .txt 정상 → 공유를 UIActivityItemSource로 바꿔 대상별로 글/.txt 파일을 보냄. 실기기 확인 대기
+- 2026-11-24 `4732cfb` 빌드 성공(Mac), 아내 iPhone AirDrop → .txt 정상 확인. Codex 지적(P2, 재현 안 됨): 공유 목록은 첫 항목(글) 기준이라 ‘파일에 저장’이 목록에서 빠질 수 있음 → 실기기에서 ‘파일에 저장’·메모·복사 확인 대기
 
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)
