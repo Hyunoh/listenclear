@@ -6,6 +6,8 @@ import ListenCore
 struct SessionsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var sessions: [SessionFile] = []
+    /// 길게 눌러 텍스트 내보내기 (PRD F6-6)
+    @State private var exportSession: SessionFile?
 
     var body: some View {
         NavigationStack {
@@ -22,13 +24,20 @@ struct SessionsView: View {
                             } label: {
                                 SessionRow(session: session)
                             }
+                            .contextMenu {
+                                if session.csvURL != nil {
+                                    Button { exportSession = session } label: {
+                                        Label("텍스트 내보내기", systemImage: "doc.text")
+                                    }
+                                }
+                            }
                         }
                         .onDelete { offsets in delete(day: day, offsets: offsets) }
                     }
                 }
                 if !sessions.isEmpty {
                     Section {
-                        Text("세션을 누르면 문장별로 그 구간만 다시 들을 수 있습니다. 왼쪽으로 밀면 삭제합니다.")
+                        Text("세션을 누르면 문장별로 그 구간만 다시 들을 수 있습니다. 길게 누르면 텍스트 내보내기, 왼쪽으로 밀면 삭제합니다.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -38,6 +47,9 @@ struct SessionsView: View {
             .onAppear(perform: reload)
             .onChange(of: model.isFinishing) { _, finishing in if !finishing { reload() } }
             .refreshable { reload() }
+            .sheet(item: $exportSession) { session in
+                TranscriptExportSheet(session: session)
+            }
         }
     }
 

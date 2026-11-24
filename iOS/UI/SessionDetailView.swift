@@ -2,7 +2,7 @@ import SwiftUI
 import ListenCore
 
 /// 세션 상세 (2026-10-20 개편): 대화 흐름이 보이도록 문단으로 묶어 보여 준다 (PRD F6).
-/// - 위: `‹  10월 19일 (월) 오후 6:14  공유` 한 줄, 그 아래 번역 켜짐/꺼짐 작은 버튼과 사용법
+/// - 위: `‹  10월 19일 (월) 오후 6:14  공유` 한 줄 (공유: 텍스트 내보내기·오디오·로그 CSV), 그 아래 번역 켜짐/꺼짐 작은 버튼과 사용법
 /// - 가운데: 문단 카드. 2초 이상 쉰 곳에서 문단을 나눈다(`ParagraphGrouping`). 번역이 켜져 있으면 문단 아래 한국어.
 ///   문장(단어)을 짧게 누르면 그 문장을 다시 듣고(재생 중인 문장은 파란색), 단어를 길게 누르면 사전을 연다.
 /// - 아래: 재생 범위(구간/문장) · 속도 · 이전/재생/다음 · 반복 (한 줄)
@@ -20,6 +20,8 @@ struct SessionDetailView: View {
     @State private var selectingWords = false
     /// 이 기록의 듣기 언어 (`<id>-meta.json`, 예전 기록은 영어)
     @State private var language: ListeningLanguage = .english
+    /// 텍스트 내보내기 시트 (PRD F6-6)
+    @State private var exporting = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,6 +71,9 @@ struct SessionDetailView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if session.csvURL != nil {
+                        Button { exporting = true } label: { Label("텍스트 내보내기", systemImage: "doc.text") }
+                    }
                     ShareLink(item: session.audioURL) { Label("오디오 내보내기", systemImage: "waveform") }
                     if let csv = session.csvURL {
                         ShareLink(item: csv) { Label("로그 CSV 내보내기", systemImage: "tablecells") }
@@ -82,6 +87,12 @@ struct SessionDetailView: View {
         .onAppear(perform: load)
         .onDisappear { player.stop() }
         .onChange(of: model.autoTranslate) { _, on in if on { translate(rows) } }
+        .sheet(isPresented: $exporting, onDismiss: {
+            // 내보내기에서 새로 번역한 문장을 화면에도 반영한다
+            translations = SessionArchive.loadTranslations(id: session.id).merging(translations) { stored, _ in stored }
+        }) {
+            TranscriptExportSheet(session: session)
+        }
         .sheet(item: $lookup) { request in
             if request.language == .mandarin {
                 ChineseLookupSheet(request: request, dictionary: model.dictionary, notes: model.notes)

@@ -1,6 +1,6 @@
 # ListenClear 진행 기록 (작업 이어 하기용)
 
-> 마지막 갱신: 2026-10-30 · 현재 상태: **실사용 중(설치 만료 11/3 21:16). 중국어 듣기 모드 설치 완료(실사용 확인 중). 10/30 문장 잘림 수정·Watch 상태 진단 실기기 확인 완료.**
+> 마지막 갱신: 2026-11-24 · 현재 상태: **실사용 중(설치 만료 11/3 21:16). 중국어 듣기 모드 설치 완료(실사용 확인 중). 10/30 문장 잘림 수정·Watch 상태 진단 실기기 확인 완료.**
 > 다음 세션은 이 문서와 `CLAUDE.md`, `docs/PRD.md`, `docs/TRD.md`를 먼저 읽고 시작한다.
 
 ## 사용자·환경
@@ -105,6 +105,22 @@
   - 같은 증상(글이 멈췄다가 한꺼번에 나옴)이 재발하면 진단 화면을 캡처한다. Watch 최근 기록을 펼친 상태로 찍는다.
   - 아내 Watch(watchOS 10.6.2)
 
+## 2026-11-24 기록 텍스트 내보내기 (코드 완료, 빌드·실기기 확인 대기)
+- 사용자 결정:
+  - **글로 공유**한다(공유 화면에서 복사·메모·카카오톡·메일).
+  - 원문만 내보낼 때는 **문단 단위**로 나눈다(기록 화면과 같음).
+  - 시각은 본문에 붙이지 않고 **맨 위 머리 줄에만** 넣는다.
+  - 시작 위치는 **기록 상세 공유 메뉴**와 **기록 목록 길게 누르기** 두 곳이다.
+- 구현: PRD F6-6, TRD 11.7
+  - ListenCore: `TranscriptExport`(문장 묶기·글 만들기), `TranscriptExportTests`
+  - iPhone: `TranscriptExportSheet`(방식 선택·미리보기·자동 번역·공유), `SessionDetailView` 공유 메뉴, `SessionsView` 길게 누르기
+- 확인할 것:
+  1. 빌드와 `swift test` 결과
+  2. 기록 상세 → 공유 → 텍스트 내보내기: 원문만(문단)·원문 + 번역(문장 번갈아) 미리보기와 공유
+  3. 번역이 없는 기록에서 ‘원문 + 번역’을 고르면 자동 번역된 뒤 공유되는지(DeepL 키 없음·네트워크 오류 시 오류 문구)
+  4. 기록 목록에서 길게 눌러 같은 시트가 열리는지(밀어서 삭제도 그대로인지)
+  5. 중국어 기록: 머리 줄 ‘중국어’, 띄어쓰기 없이 이어지는지
+
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)
 - 2026-10-22: 10/20에 여러 번 다시 설치했는데도 만료 1시간 전 알림 → Xcode가 옛 서명 파일(10/16 생성)을 다시 써서 만료일이 늘지 않은 것으로 추정. `setup-mac.sh --renew`(이 앱 서명 파일 삭제 후 설치) 추가, 자동 재설치도 `--renew` 사용. 확인할 것: `--renew` 설치 후 ‘다음 만료’가 7일 뒤인지, `build/auto-reinstall.log`에 10/21~22 기록이 있는지
@@ -148,6 +164,7 @@
 | 잠금·백그라운드 유지(무음 재생) | `iOS/Audio/KeepAliveAudio.swift` |
 | Watch 빠른 실행(컴플리케이션·제어 센터) | `WatchWidgets/`, `WatchShared/QuickStart.swift` |
 | 다시 듣기 | `iOS/Audio/SegmentPlayer.swift`, `iOS/UI/PlaybackControls.swift` |
+| 기록 텍스트 내보내기 | `iOS/UI/TranscriptExportSheet.swift`, ListenCore `Transcript/TranscriptExport.swift` |
 | 번역(DeepL) | `iOS/Translation/TranslationService.swift`, ListenCore `Translation/` |
 | 사전(Oxford)·AI 풀이·Thesaurus | `iOS/Dictionary/`, ListenCore `Dictionary/`·`Thesaurus/` |
 | 퀴즈 출제 | ListenCore `Quiz/Quiz.swift` |

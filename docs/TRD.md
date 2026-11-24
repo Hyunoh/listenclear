@@ -502,6 +502,19 @@ final class SegmentPolicy {
   - Watch `中` 표시와 `LookupResultPayload.pinyin`
 - **노트:** `NoteItem.language`·`pinyin`은 선택 필드라 기존 노트와 호환된다. `NoteStore.englishItems`만 퀴즈에 쓴다.
 
+## 11.7 기록 텍스트 내보내기 (2026-11-24, PRD F6-6)
+- **문장 묶기:** 번역은 발화 단위(CSV 한 줄)마다 저장되므로, 내보낼 ‘문장’은 다시 듣기의 문장 규칙(`PlaybackRange`)으로 단위를 묶어 만든다.
+  - 앞 단위가 `. ? ! 。？！`로 끝나지 않았고, 앞 단위 끝과 다음 단위 시작 간격이 `sentenceGapSec`(1.5초) 미만이며, 묶인 단위가 `maxUnitsPerSentence`(6개) 미만이면 같은 문장으로 묶는다.
+  - 문장은 `ParagraphGrouping.group`이 만든 문단 경계를 넘지 않는다. 한 단위 안에 문장이 여럿이어도 한 쌍으로 둔다(번역을 문장별로 쪼갤 수 없음).
+  - 묶인 문장의 번역은 단위별 번역을 `" "`로 이어 붙인다. 글이 빈 단위는 건너뛴다.
+- **출력 형식:** 첫 줄은 `ListenClear 기록 · <날짜·시각> · <영어|중국어>`이고, 이어서 빈 줄로 구분한 블록을 놓는다. 끝에 줄바꿈 한 개.
+  - 원문만: 문단마다 한 블록(문단 안 문장은 `ListeningLanguage.separator`로 이음, 중국어는 띄어쓰기 없음)
+  - 원문 + 번역: 문장마다 한 블록(`원문\n번역`)
+- **번역 채우기:** `TranscriptExport.missingTranslations`가 번역 없는 단위를 알려 준다. `TranscriptExportSheet`가 ‘원문 + 번역’을 고르면 그 단위만 `TranslationService.translate`(DeepL, 기록 언어의 원문 코드)로 번역해 `SessionArchive.saveTranslations`에 합쳐 저장한다. 번역이 하나라도 비면 `TranscriptExport.text`가 nil을 돌려주어 공유할 수 없다.
+- **공유:** 시트가 미리보기를 보여 주고 `ShareLink`(글)로 공유한다. 마지막으로 고른 방식은 `@AppStorage("export.includeTranslation")`에 기억한다.
+- **시작 위치:** `SessionDetailView` 공유 메뉴의 ‘텍스트 내보내기’(시트를 닫으면 새 번역을 화면에 반영), `SessionsView` 기록 행 길게 누르기. 문장 기록(CSV)이 없는 기록에는 보이지 않는다.
+- **파일:** ListenCore `Transcript/TranscriptExport.swift`(+ `TranscriptExportTests`), `iOS/UI/TranscriptExportSheet.swift`
+
 ## 12. 보안·개인정보
 - API 키는 Keychain에만 저장하고 로그·크래시 리포트에 남기지 않는다. 설정 화면에는 마지막 4자리만 보인다.
 - 클라우드로 보내는 데이터: 선택한 STT 엔진에는 오디오, 번역·LLM 제공자에는 해당 문장·표현만 보낸다.
