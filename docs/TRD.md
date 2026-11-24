@@ -513,12 +513,12 @@ final class SegmentPolicy {
 - **번역 채우기:** `TranscriptExport.missingTranslations`가 번역 없는 단위를 알려 준다. `TranscriptExportSheet`가 ‘원문 + 번역’을 고르면 그 단위만 `TranslationService.translate`(DeepL, 기록 언어의 원문 코드)로 번역해 `SessionArchive.saveTranslations`에 합쳐 저장한다. 번역이 하나라도 비면 `TranscriptExport.text`가 nil을 돌려주어 공유할 수 없다.
   - 번역이 비었거나 공백뿐인 저장값도 ‘번역 없음’으로 본다(번역 줄이 조용히 빠지는 것을 막는다).
   - 채울 때는 `TranscriptExport.fillRequests`가 빠진 단위의 이어진 구간마다 요청 하나를 만들고, 구간 앞뒤 `contextRadius`(3)개의 글 있는 단위(이미 번역된 것 포함)를 `leadingContext`·`trailingContext`로 보낸다(`TranslationBatcher`는 trailing을 마지막 묶음에만 붙인다). 구간 하나가 실패해도 그전에 성공한 구간은 저장한다.
-- **공유:** 시트가 미리보기를 보여 주고 `ShareLink`(글)로 공유한다. 마지막으로 고른 방식은 `@AppStorage("export.includeTranslation")`에 기억한다.
+- **공유:** 시트가 미리보기를 보여 주고 공유 버튼으로 공유 화면을 연다(아래 보강 참고). 마지막으로 고른 방식은 `@AppStorage("export.includeTranslation")`에 기억한다.
 - **미리보기·공유 보강 (2026-11-24):** 
   - 내보낼 글 전체를 `Text` 하나로 그리면 글꼴 대체 계산(CoreText)으로 메인 스레드가 멈춰 워치독에 종료된 적이 있다(아내 iPhone 12 Pro). 그래서 글은 `@State`에 한 번만 만들고(`refresh()`, 불러온 뒤·번역 채운 뒤·방식 변경 시), 미리보기는 빈 줄 기준 블록마다 `Text` 하나를 `LazyVStack`으로 지연 표시한다. `.textSelection`은 쓰지 않는다.
-  - `ShareLink(item: String)`은 받는 쪽에 파일 이름이 없어 일부 대상이 `.data` 파일로 저장했다. `TranscriptShareItem`(`Transferable`, `DataRepresentation(exportedContentType: .utf8PlainText)` + `suggestedFileName`)으로 `.txt` 파일 이름을 붙여 공유한다. 파일 이름은 `ListenClear yyyy-MM-dd HHmm.txt`(`en_US_POSIX`, ASCII만).
+  - 공유는 `ShareLink` 대신 `UIActivityViewController`(`SharePresenter.present`)와 `UIActivityItemSource`(`TranscriptShareSource`)로 한다. `ShareLink(item: String)`은 일부 대상이 `.data` 파일로 받았고, `Transferable`(`DataRepresentation` + `suggestedFileName`)은 ‘파일에 저장’만 `.txt`로 저장되고 AirDrop 추정 대상은 여전히 `.data`, 메모는 반응이 없었다. 그래서 활동 종류별로 항목을 고른다: AirDrop·파일에 저장(`com.apple.DocumentManagerUICore.SaveToFiles`) → 임시 폴더에 쓴 `.txt` 파일(쓰기 실패 시 글), 그 외(복사·메모·메시지·메일·카카오톡 등) → 글. 메일 제목은 `subjectForActivityType`으로 준다. 파일 이름은 `ListenClear yyyy-MM-dd HHmm.txt`(`en_US_POSIX`, ASCII만). 공유 화면은 내보내기 시트(`.sheet`) 위에 뜨도록 맨 위 `presentedViewController`에서 띄운다.
 - **시작 위치:** `SessionDetailView` 공유 메뉴의 ‘텍스트 내보내기’(시트를 닫으면 새 번역을 화면에 반영), `SessionsView` 기록 행 길게 누르기. 문장 기록(CSV)이 없는 기록에는 보이지 않는다.
-- **파일:** ListenCore `Transcript/TranscriptExport.swift`(+ `TranscriptExportTests`), `iOS/UI/TranscriptExportSheet.swift`
+- **파일:** ListenCore `Transcript/TranscriptExport.swift`(+ `TranscriptExportTests`), `iOS/UI/TranscriptExportSheet.swift`, `iOS/UI/TranscriptShareSource.swift`
 
 ## 12. 보안·개인정보
 - API 키는 Keychain에만 저장하고 로그·크래시 리포트에 남기지 않는다. 설정 화면에는 마지막 4자리만 보인다.

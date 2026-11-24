@@ -1,12 +1,11 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import ListenCore
 
 /// 기록 텍스트 내보내기 (2026-11-24, PRD F6-6).
 /// 기록 상세의 공유 메뉴와 기록 목록 길게 누르기에서 연다.
 /// - 원문만: 문단 단위 / 원문 + 번역: 한 문장씩 원문 → 번역
 /// - 번역이 없는 문장이 있으면 그 문장만 DeepL로 번역해 저장한 뒤 내보낸다 (불완전한 번역은 내보내지 않음)
-/// - 글로 공유한다 (공유 화면에서 복사·메모·카카오톡·메일). 파일로 받는 곳에는 .txt 파일 이름을 붙인다
+/// - 글로 공유한다 (공유 화면에서 복사·메모·카카오톡·메일). AirDrop·파일에 저장에는 .txt 파일을 보낸다 (`TranscriptShareSource`)
 /// - 미리보기는 문단(블록)마다 글 하나로 지연 표시하고, 내보낼 글은 바뀔 때만 한 번 만든다
 ///   (글 전체를 한 번에 그리면 글꼴 대체 계산으로 메인 스레드가 멈춘 적이 있다)
 struct TranscriptExportSheet: View {
@@ -58,9 +57,13 @@ struct TranscriptExportSheet: View {
 
                 preview
 
-                ShareLink(item: TranscriptShareItem(text: exportText ?? "", fileName: shareFileName),
-                          subject: Text("ListenClear 기록 \(dateLabel)"),
-                          preview: SharePreview("ListenClear 기록 \(dateLabel)")) {
+                Button {
+                    guard let text = exportText else { return }
+                    SharePresenter.present([
+                        TranscriptShareSource(text: text, fileName: shareFileName,
+                                              subject: "ListenClear 기록 \(dateLabel)")
+                    ])
+                } label: {
                     Label("공유", systemImage: "square.and.arrow.up")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -185,18 +188,5 @@ struct TranscriptExportSheet: View {
             }
             translating = false
         }
-    }
-}
-
-/// 내보낼 글 (공유 화면으로 보낼 때 .txt 파일 이름을 붙인다)
-/// 글만 보내면 받는 쪽에서 파일 이름·확장자를 알 수 없어 .data 파일로 저장되는 곳이 있다.
-struct TranscriptShareItem: Transferable {
-    let text: String
-    /// 예: "ListenClear 2026-11-23 1159.txt" (ASCII만)
-    let fileName: String
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .utf8PlainText) { Data($0.text.utf8) }
-            .suggestedFileName { $0.fileName }
     }
 }
