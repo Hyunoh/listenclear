@@ -1,15 +1,26 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import ListenCore
 
 /// 기록 텍스트 내보내기 (2026-11-24, PRD F6-6).
 /// 기록 상세의 공유 메뉴와 기록 목록 길게 누르기에서 연다.
 /// - 원문만: 문단 단위 / 원문 + 번역: 한 문장씩 원문 → 번역
 /// - 번역이 없는 문장이 있으면 그 문장만 DeepL로 번역해 저장한 뒤 내보낸다 (불완전한 번역은 내보내지 않음)
-/// - 글로 공유한다 (공유 화면에서 복사·메모·카카오톡·메일)
+/// - 글로 공유한다 (공유 화면에서 복사·메모·카카오톡·메일). 파일로 받는 곳에는 .txt 파일 이름을 붙인다
+/// - 미리보기는 문단(블록)마다 글 하나로 지연 표시하고, 내보낼 글은 바뀔 때만 한 번 만든다
+///   (글 전체를 한 번에 그리면 글꼴 대체 계산으로 메인 스레드가 멈춘 적이 있다)
 struct TranscriptExportSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let session: SessionFile
+
+    /// 공유 파일 이름용 (ASCII만 쓰도록 로케일 고정)
+    private static let fileNameFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HHmm"
+        return f
+    }()
 
     /// 마지막으로 고른 방식을 기억한다
     @AppStorage("export.includeTranslation") private var includeTranslation = false
@@ -18,15 +29,17 @@ struct TranscriptExportSheet: View {
     @State private var language: ListeningLanguage = .english
     @State private var translating = false
     @State private var translationError: String?
+    /// 내보낼 글 (번역 포함인데 번역이 덜 됐으면 nil). 바뀔 때만 `refresh()`로 다시 만든다
+    @State private var exportText: String?
+    /// 미리보기용 블록 (내보낼 글을 빈 줄 기준으로 나눈 것)
+    @State private var blocks: [String] = []
 
     private var mode: TranscriptExport.Mode { includeTranslation ? .withTranslation : .original }
 
     private var dateLabel: String { SessionDetailView.titleLabel(session.date) }
 
-    /// 내보낼 글 (번역 포함인데 번역이 덜 됐으면 nil)
-    private var exportText: String? {
-        TranscriptExport.text(rows: rows, translations: translations, language: language,
-                              dateLabel: dateLabel, mode: mode)
+    private var shareFileName: String {
+        "ListenClear \(Self.fileNameFormatter.string(from: session.date)).txt"
     }
 
     var body: some View {
@@ -45,7 +58,7 @@ struct TranscriptExportSheet: View {
 
                 preview
 
-                ShareLink(item: exportText ?? "",
+                ShareLink(item: TranscriptShareItem(text: exportText ?? "", fileName: shareFileName),
                           subject: Text("ListenClear 기록 \(dateLabel)"),
                           preview: SharePreview("ListenClear 기록 \(dateLabel)")) {
                     Label("공유", systemImage: "square.and.arrow.up")
@@ -69,7 +82,10 @@ struct TranscriptExportSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear(perform: load)
-        .onChange(of: includeTranslation) { _, on in if on { fillTranslations() } }
+        .onChange(of: includeTranslation) { _, on in
+            refresh()
+            if on { fillTranslations() }
+        }
     }
 
     // MARK: - 미리보기
@@ -77,14 +93,17 @@ struct TranscriptExportSheet: View {
     @ViewBuilder
     private var preview: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            // 보이는 블록만 배치한다
+            LazyVStack(alignment: .leading, spacing: 8) {
                 if rows.isEmpty {
                     Text("이 기록에는 문장 기록이 없습니다.")
                         .foregroundStyle(.secondary)
-                } else if let exportText {
-                    Text(exportText)
-                        .font(.callout)
-                        .textSelection(.enabled)
+                } else if exportText != nil {
+                    ForEach(blocks.indices, id: \.self) { i in
+                        Text(blocks[i])
+                            .font(.callout)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 } else if let translationError {
                     Text(translationError)
                         .font(.footnote)
@@ -113,7 +132,19 @@ struct TranscriptExportSheet: View {
         }
         language = SessionArchive.loadLanguage(id: session.id)
         translations = SessionArchive.loadTranslations(id: session.id)
+        refresh()
         if includeTranslation { fillTranslations() }
+    }
+
+    /// 내보낼 글과 미리보기 블록을 다시 만든다 (기록·번역·언어·방식이 바뀐 뒤에만 부른다)
+    private func refresh() {
+        let text = TranscriptExport.text(rows: rows, translations: translations, language: language,
+                                         dateLabel: dateLabel, mode: mode)
+        exportText = text
+        blocks = (text ?? "")
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
     }
 
     /// 번역이 없는 단위만 번역해 저장한다 (기록 상세의 번역과 같은 방식).
@@ -145,6 +176,7 @@ struct TranscriptExportSheet: View {
                 translations = merged
                 SessionArchive.saveTranslations(merged, id: session.id)
             }
+            refresh()
             if let failure {
                 translationError = "번역하지 못했습니다: \(failure.localizedDescription)"
             } else if !TranscriptExport.missingTranslations(rows: rows, translations: translations).isEmpty {
@@ -153,5 +185,18 @@ struct TranscriptExportSheet: View {
             }
             translating = false
         }
+    }
+}
+
+/// 내보낼 글 (공유 화면으로 보낼 때 .txt 파일 이름을 붙인다)
+/// 글만 보내면 받는 쪽에서 파일 이름·확장자를 알 수 없어 .data 파일로 저장되는 곳이 있다.
+struct TranscriptShareItem: Transferable {
+    let text: String
+    /// 예: "ListenClear 2026-11-23 1159.txt" (ASCII만)
+    let fileName: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .utf8PlainText) { Data($0.text.utf8) }
+            .suggestedFileName { $0.fileName }
     }
 }

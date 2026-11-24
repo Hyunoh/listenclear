@@ -514,6 +514,9 @@ final class SegmentPolicy {
   - 번역이 비었거나 공백뿐인 저장값도 ‘번역 없음’으로 본다(번역 줄이 조용히 빠지는 것을 막는다).
   - 채울 때는 `TranscriptExport.fillRequests`가 빠진 단위의 이어진 구간마다 요청 하나를 만들고, 구간 앞뒤 `contextRadius`(3)개의 글 있는 단위(이미 번역된 것 포함)를 `leadingContext`·`trailingContext`로 보낸다(`TranslationBatcher`는 trailing을 마지막 묶음에만 붙인다). 구간 하나가 실패해도 그전에 성공한 구간은 저장한다.
 - **공유:** 시트가 미리보기를 보여 주고 `ShareLink`(글)로 공유한다. 마지막으로 고른 방식은 `@AppStorage("export.includeTranslation")`에 기억한다.
+- **미리보기·공유 보강 (2026-11-24):** 
+  - 내보낼 글 전체를 `Text` 하나로 그리면 글꼴 대체 계산(CoreText)으로 메인 스레드가 멈춰 워치독에 종료된 적이 있다(아내 iPhone 12 Pro). 그래서 글은 `@State`에 한 번만 만들고(`refresh()`, 불러온 뒤·번역 채운 뒤·방식 변경 시), 미리보기는 빈 줄 기준 블록마다 `Text` 하나를 `LazyVStack`으로 지연 표시한다. `.textSelection`은 쓰지 않는다.
+  - `ShareLink(item: String)`은 받는 쪽에 파일 이름이 없어 일부 대상이 `.data` 파일로 저장했다. `TranscriptShareItem`(`Transferable`, `DataRepresentation(exportedContentType: .utf8PlainText)` + `suggestedFileName`)으로 `.txt` 파일 이름을 붙여 공유한다. 파일 이름은 `ListenClear yyyy-MM-dd HHmm.txt`(`en_US_POSIX`, ASCII만).
 - **시작 위치:** `SessionDetailView` 공유 메뉴의 ‘텍스트 내보내기’(시트를 닫으면 새 번역을 화면에 반영), `SessionsView` 기록 행 길게 누르기. 문장 기록(CSV)이 없는 기록에는 보이지 않는다.
 - **파일:** ListenCore `Transcript/TranscriptExport.swift`(+ `TranscriptExportTests`), `iOS/UI/TranscriptExportSheet.swift`
 
