@@ -125,6 +125,8 @@
 - 2026-10-22 사용자가 자동 재설치를 다시 켬(`install-agent.sh`, 이후 재설치는 `--renew` 사용). 만료 10/28 17:14 기준 약 10/26 17시부터 재설치 시도 → `build/auto-reinstall.log`·Mac 알림으로 성공 여부와 새 만료일 확인 필요
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (`--renew` 적용 후 다음 주기에 다시 확인)
 
+- 2026-12-10 본인 Watch(Series 9) Xcode 연결 실패: `The tunnel was interrupted while establishing connectivity to coredevice-10` / `NWError 60 Operation timed out`. 변경점: Watch가 **watchOS 27.2.1**로 업데이트됨, Mac은 macOS 26.7.3 + **Xcode 26.6**(watchOS 26.5 SDK). 안내: ① 잠금 해제·같은 Wi-Fi·블루투스·VPN 끄기·세 기기 재시동·개발자 모드 재확인 ② 그래도 안 되면 Xcode 버전 차이가 원인일 가능성 → Xcode 27로 올려야 하나, Xcode 27은 Apple silicon 전용이라는 보도가 있어 Intel Mac에서는 불가할 수 있음(App Store에서 확인 필요). 아내 Watch(watchOS 10.6.2)는 영향 없음. 결과 대기
+
 ## 남은 작업 (다음 순서 후보)
 - OpenAI 음성 인식 엔진 (Phase 1 마지막 항목)
 - Anthropic 키를 넣으면: 사전에 없는 표현의 AI 풀이 확인 (선택 사항)
