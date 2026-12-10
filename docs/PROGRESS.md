@@ -5,7 +5,7 @@
 
 ## 사용자·환경
 - 사용자는 개발자가 아니며, 모든 설명은 한국어·공적인 문체로 한다.
-- Intel Mac(macOS 26), Xcode 26.2, 무료 Apple 계정. iPhone SE ‘Z’(iOS 27.2.1), Apple Watch Series 9 ‘Hyunoh의 Apple Watch’(watchOS 27.2.1). (2026-12-10 기준, 이전 기록은 iOS 26.6.2·watchOS 26.6)
+- Intel Mac(macOS 26.7.3), Xcode 26.6(17F113), 무료 Apple 계정. iPhone SE ‘Z’(iOS 27.2.1), Apple Watch Series 9 ‘Hyunoh의 Apple Watch’(watchOS 27.2.1). (2026-12-10 기준, 이전 기록은 iOS 26.6.2·watchOS 26.6)
 - 아내 Watch는 watchOS 10.6.2 → Watch 코드는 watchOS 10 API만 사용.
 - 아내 기기: iPhone 12 Pro ‘ej’(iOS 26.6.2), Apple Watch Series 5 ‘신은지의 Apple Watch’(watchOS 10.6.2, **2.4GHz Wi-Fi 전용**). 학교 기숙사 Wi-Fi는 5GHz 전용이라 아내 Watch 설치·재설치는 본인 iPhone 핫스팟(호환성 최대화)에 Mac·아내 iPhone·Watch를 연결해서 한다. Watch 개발자 모드 메뉴는 Xcode에 한 번 연결된 뒤에야 생긴다.
 - 설치: Mac에서 `git pull` → `./tools/setup-mac.sh --skip-tests` (빌드만: `--build-only --skip-tests`, 오류: `grep -n "error:" build/setup.log`).
@@ -122,6 +122,7 @@
 - 2026-10-28 clear-profiles → Xcode ⌘B 성공 → `setup-mac.sh` 실패: `unable to read input file …/df145e2c….mobileprovision: No such file` (ListenClearWatch). 터미널 빌드 기록(`build/DerivedData`)에 옮겨진 옛 Watch 서명 파일 이름이 남아 있었음 → clear-profiles가 `build/DerivedData`도 지우고, setup-mac은 `--renew` 때 빌드 기록 삭제 + 이 오류면 DerivedData 비우고 한 번 더 빌드
 - 2026-10-28(만료 당일) 사용자가 즉시 재설치 방법 문의 → 자동 연장이 안 된 것으로 보임. `tools/clear-profiles.sh`(이 앱 서명 파일만 옮김) 추가, 안내: clear-profiles → Xcode ⌘B → `setup-mac.sh --skip-tests`. `build/auto-reinstall.log` 결과 받아 원인 기록 필요
 - 2026-12-10 본인 iPhone(iOS 27.2.1)은 `setup-mac.sh`로 설치 성공(다음 만료 12월 17일 13:29). 본인 Watch(watchOS 27.2.1)는 Xcode Devices에서 `The developer disk image could not be mounted on this device` + Preparing 멈춤 → setup-mac Watch 빌드가 `Device is busy (Preparing …)`로 시간 초과. Xcode 26.2로 iOS 27 iPhone 설치는 됐으므로 버전 차이만으로 단정하지 않음(iOS 17·watchOS 10 이후 공용 개발자 디스크 이미지). Watch는 iPhone 경유 무선(블루투스→Wi-Fi) 연결이라 연결·준비 단계 문제 가능성을 먼저 확인. 안내 순서: Watch 충전기·잠금 해제·개발자 모드 확인 → Watch·iPhone·Mac 재시동, Xcode Devices 창 열고 준비 대기 → 학교망 대신 iPhone 핫스팟으로 시도 → 그래도 안 되면 Xcode 업데이트(watchOS 27 지원 버전, Intel Mac 가능 여부 확인 필요). 성공 시 `setup-mac.sh --watch-only`. 결과 대기
+- 2026-12-10 상세 로그로 원인 재판단: CoreDeviceError 12040, `enablePersonalizedDDI` 중 Watch가 Xcode 26.6의 watchOS_DDI(17F113)를 `0xe8000076 Could not support development`로 거부. iPhone은 설치(DDI 불필요)만 성공하고 자동 실행(`devicectl process launch`, DDI 필요)은 실패 → iPhone도 같은 상태로 추정. 원인: watchOS 27 기기에 Xcode 26 DDI(또는 Watch 개발자 모드 꺼짐). watchOS 27 지원 Xcode 27은 **Apple silicon 전용**이라 이 Intel Mac에서는 설치 불가. 우회 시도 안내: Watch 개발자 모드 확인 → iPhone ‘Watch’ 앱 > 사용 가능한 앱 > ListenClear ‘설치’(Watch 앱이 iPhone 앱에 포함되어 있음). 장기: Apple silicon Mac 필요. 결과 대기
 - 2026-10-22 마지막 설치는 `--renew` 없이 실행 → 터미널 빌드가 Apple 계정을 쓸 수 있는지(자동 연장 가능 여부)는 아직 모름. 사용자에게 Xcode 계정 재로그인 후 `--renew` 시험 요청
 - 2026-10-22 사용자가 자동 재설치를 다시 켬(`install-agent.sh`, 이후 재설치는 `--renew` 사용). 만료 10/28 17:14 기준 약 10/26 17시부터 재설치 시도 → `build/auto-reinstall.log`·Mac 알림으로 성공 여부와 새 만료일 확인 필요
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (`--renew` 적용 후 다음 주기에 다시 확인)
