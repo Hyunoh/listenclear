@@ -150,3 +150,9 @@ cd Packages/ListenCore && swift test
 - **Watch 마이크 입력 API(AVAudioEngine) 문제** → 녹음 파일 방식으로 바꿉니다.
 - **iPhone이 백그라운드에서 Watch 시작 명령을 처리하지 못함** → 대기 모드 사용을 기본 흐름으로 정합니다.
 - **XcodeGen이 Watch 앱을 iPhone 앱 안에 넣지 못함** (빌드 오류 "Watch app not embedded" 등) → 오류 메시지를 알려 주시면 `project.yml`을 수정합니다.
+
+### Watch가 iPhone·Mac보다 새 OS일 때 (2026-12-10 확인)
+- 증상: Xcode Devices에 `The developer disk image could not be mounted on this device`, Watch가 ‘Preparing…’에서 멈춤, `setup-mac.sh`는 `Device is busy (Preparing …)` 시간 초과. iPhone은 설치되지만 자동 실행은 실패.
+- 원인: Xcode가 기기 OS보다 오래됨(예: Xcode 26 + watchOS 27). Watch는 설치에도 개발자 디스크 이미지가 필요해 설치 자체가 막힌다.
+- 무료 계정으로는 iPhone ‘Watch’ 앱 경유 설치도 막힌다(`MIInstallerErrorDomain Code=111`, 무료 서명 앱은 이 경로 금지).
+- 해결: 기기 OS를 지원하는 Xcode로 업데이트(Xcode 27은 Apple silicon Mac 전용), 또는 유료 Apple Developer Program으로 iPhone ‘Watch’ 앱·TestFlight 경로 사용. 자세한 경과는 `docs/PROGRESS.md`.

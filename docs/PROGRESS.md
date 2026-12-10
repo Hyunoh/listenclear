@@ -1,6 +1,6 @@
 # ListenClear 진행 기록 (작업 이어 하기용)
 
-> 마지막 갱신: 2026-10-30 · 현재 상태: **실사용 중(설치 만료 11/3 21:16). 중국어 듣기 모드 설치 완료(실사용 확인 중). 10/30 문장 잘림 수정·Watch 상태 진단 실기기 확인 완료.**
+> 마지막 갱신: 2026-12-10 · 현재 상태: **iPhone 앱 설치됨(만료 12/17 14:24). 본인 Watch(watchOS 27.2.1)는 이 Intel Mac·무료 계정으로 설치 불가 확인 → 해결 방향은 사용자가 나중에 결정(아래 ‘2026-12-10 본인 Watch 설치 불가’).**
 > 다음 세션은 이 문서와 `CLAUDE.md`, `docs/PRD.md`, `docs/TRD.md`를 먼저 읽고 시작한다.
 
 ## 사용자·환경
@@ -105,6 +105,30 @@
   - 같은 증상(글이 멈췄다가 한꺼번에 나옴)이 재발하면 진단 화면을 캡처한다. Watch 최근 기록을 펼친 상태로 찍는다.
   - 아내 Watch(watchOS 10.6.2)
 
+## 2026-12-10 본인 Watch 설치 불가 (watchOS 27) — 방향 결정 대기
+상세 경과는 ‘아직 확인 못 한 것’의 2026-12-10 항목들. 요약:
+
+**상황**: 본인 iPhone·Watch가 iOS/watchOS 27.2.1로 올라감. Mac은 Intel(macOS 26.7.3) + Xcode 26.6(17F113) + 무료 계정. iPhone 앱은 설치됨, Watch 앱은 어떤 경로로도 설치되지 않음.
+
+**원인 (로그로 확정)**
+| 설치 경로 | 결과 | 원인 |
+|---|---|---|
+| Mac → Watch 직접 (`setup-mac.sh`, Xcode Run, `devicectl device install app`) | 실패 | 설치 전에 개발자 디스크 이미지(DDI)를 올려야 하는데, Xcode 26.6의 watchOS DDI를 watchOS 27 Watch가 거부: `CoreDeviceError 12040`, `enablePersonalizedDDI`, `0xe8000076 Could not support development`(재시도 시 `0xe8000004 kAMDReadError`). setup-mac에서는 `Device is busy (Preparing …)` 시간 초과로 보임 |
+| iPhone ‘Watch’ 앱 > 사용 가능한 앱 > 설치 | 실패 | `MIInstallerErrorDomain Code=111`: 무료 서명(free provisioning profile) 앱은 이 경로로 설치 금지. Watch 화면에는 ‘설치할 수 없음, 나중에 다시 시도하십시오’ |
+
+- iPhone이 된 이유: Mac→iPhone 설치는 DDI가 필요 없음. 실행·디버깅에는 필요 → setup-mac의 iPhone 자동 실행(`devicectl process launch`)은 실패(손으로 열면 사용 가능).
+- Watch 개발자 모드는 켜져 있었음(원인 아님). 앱 최소 지원 watchOS 10이라 ‘27용으로 빌드 안 해서’도 원인 아님.
+- 중간에 해결한 것: iPhone 앱에 든 Watch 앱 서명 파일에 Watch UDID가 빠져 있었음(‘무결성을 확인할 수 없음’) → Xcode에서 ListenClearWatch 스킴·본인 Watch 대상 ⌘B로 등록 → `--renew` 재설치로 포함 확인. 이후 Code=111에서 막힘.
+- Xcode 27(watchOS 27 지원)은 **Apple silicon 전용**이라 이 Mac에 설치 불가. watchOS 다운그레이드 불가.
+
+**선택지 (사용자가 나중에 결정)**
+1. 유료 Apple Developer Program(연 99달러) — 권장안. 서명 1년, Code=111 제한 해소 → iPhone ‘Watch’ 앱 경유 설치 가능 예상(가입 후 실제 확인 필요), TestFlight 가능(빌드 90일, Watch 앱도 함께 설치, 단 2027년 4월부터 27 SDK 요구 예상 → Intel Mac에서 업로드 불가 가능성). Intel Mac 계속 사용. Mac→Watch 직접 설치·디버깅은 여전히 불가. 유료 팀은 팀 ID가 달라 `Config/Local.xcconfig` 팀 ID 변경 필요, 번들 ID가 무료 팀에 묶여 있으면 변경 필요할 수 있음.
+2. Apple silicon Mac + Xcode 27(무료 유지) — 직접 설치 가능, 매주 재설치에 그 Mac 필요.
+3. Xcode 27 .xip의 watchOS DDI를 이 Mac에 복사 — 비공식, 성공 불확실(비권장).
+4. 당분간 iPhone 앱만 사용.
+
+**참고**: 아내 기기(iOS 26.6.2, watchOS 10.6.2)는 이 문제와 무관. 다만 같은 무료 계정 제한은 동일.
+
 ## 아직 확인 못 한 것
 - 2026-10-20 빌드 실패 `No Accounts`: Xcode에 Apple ID 로그인이 풀려 있어 새 위젯 확장의 서명 파일을 받지 못함 → 사용자가 Xcode > Settings > Accounts 에서 다시 로그인 필요 (자동 재설치도 이 로그인이 있어야 새 서명 파일을 받을 수 있음)
 - 2026-10-22: 10/20에 여러 번 다시 설치했는데도 만료 1시간 전 알림 → Xcode가 옛 서명 파일(10/16 생성)을 다시 써서 만료일이 늘지 않은 것으로 추정. `setup-mac.sh --renew`(이 앱 서명 파일 삭제 후 설치) 추가, 자동 재설치도 `--renew` 사용. 확인할 것: `--renew` 설치 후 ‘다음 만료’가 7일 뒤인지, `build/auto-reinstall.log`에 10/21~22 기록이 있는지
@@ -134,6 +158,7 @@
 - 실제 만료 2일 전 자동 재설치가 저절로 되는지 (`--renew` 적용 후 다음 주기에 다시 확인)
 
 ## 남은 작업 (다음 순서 후보)
+- **본인 Watch 설치 방향 결정**(유료 계정 / Apple silicon Mac / iPhone만) — 위 ‘2026-12-10 본인 Watch 설치 불가’ 참고. 결정 후 해당 절차 안내·설정 변경
 - OpenAI 음성 인식 엔진 (Phase 1 마지막 항목)
 - Anthropic 키를 넣으면: 사전에 없는 표현의 AI 풀이 확인 (선택 사항)
 - 보류된 실기기 테스트: 30분 배터리 소모, 실제 대화 사용
